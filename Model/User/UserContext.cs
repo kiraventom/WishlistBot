@@ -103,7 +103,8 @@ public class UserContext : DbContext
                 SendNotifications = true,
                 BirthdayNotifications = true,
                 WishlistCleanupNotifications = true,
-                WishlistFillNotifications = true
+                WishlistFillNotifications = true,
+                NewFriendNotifications = true
             };
 
         if (userModel.Profile is null)

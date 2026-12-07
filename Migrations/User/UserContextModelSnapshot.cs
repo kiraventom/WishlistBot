@@ -269,6 +269,9 @@ namespace WishlistBot.Migrations.User
                     b.Property<bool>("BirthdayNotifications")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("NewFriendNotifications")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("ReceiveFriendWishNotifications")
                         .HasColumnType("INTEGER");
 

@@ -32,6 +32,8 @@ public class SettingsMessage(ILogger logger) : UserBotMessage(logger)
         {
             (SettingsEnum.ReceiveFriendWishNotifications, user.Settings.ReceiveFriendWishNotifications,
                 "Сообщать мне об изменениях вишлистов друзей"),
+            (SettingsEnum.NewFriendNotifications, user.Settings.NewFriendNotifications,
+                "Сообщать, когда меня добавляют в друзья"),
             (SettingsEnum.SendNotifications, user.Settings.SendNotifications,
                 "Сообщать друзьям об изменениях моего вишлиста"),
             (SettingsEnum.BirthdayNotifications, user.Settings.BirthdayNotifications,

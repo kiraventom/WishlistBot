@@ -58,6 +58,7 @@ public class UserMessage(ILogger logger) : UserBotMessage(logger)
             table.Row("ClaimedWishes", cell => cell.Monospace(target.ClaimedWishes.Count.ToString()));
             table.Row("Send", cell => cell.Monospace(target.Settings.SendNotifications.ToString()));
             table.Row("Receive", cell => cell.Monospace(target.Settings.ReceiveFriendWishNotifications.ToString()));
+            table.Row("NewFriend", cell => cell.Monospace(target.Settings.NewFriendNotifications.ToString()));
             table.Row("Birthday", cell =>
             {
                 if (target.Profile.Birthday is not { } birthday)

@@ -156,12 +156,19 @@ public sealed class NotificationDispatchService
             .Include(user => user.ReceivedBroadcasts)
             .First(user => user.UserId == recepientId);
 
-        var events = queued.Where(item => item.Type <= PendingNotificationType.WishPermanent).ToList();
+        // События друзей глушатся по категориям: «добавил в друзья» — своей настройкой,
+        // всё про виши друзей — своей. Настройки независимые, склейка общая: порядок
+        // пунктов остаётся тем же, что и в очереди.
+        var events = queued
+            .Where(item => item.Type <= PendingNotificationType.WishPermanent)
+            .Where(item => IsFriendEventEnabled(recepient.Settings, item.Type))
+            .ToList();
+
         var background = queued.Where(item => item.Type > PendingNotificationType.WishPermanent).ToList();
 
         var delivered = false;
 
-        if (events.Count != 0 && recepient.Settings.ReceiveFriendWishNotifications)
+        if (events.Count != 0)
             delivered |= await DeliverEvents(userContext, recepient, events);
 
         foreach (var item in background)
@@ -174,6 +181,16 @@ public sealed class NotificationDispatchService
         recepient.NotifiedSinceLastMessage = true;
         userContext.SaveChanges();
     }
+
+    /// <summary>
+    /// Какое событие друзей какой настройкой глушится. «Добавил в друзья» вынесен
+    /// отдельно: раньше он выключался заодно с уведомлениями о вишах друзей.
+    /// </summary>
+    private static bool IsFriendEventEnabled(SettingsModel settings, PendingNotificationType type) => type switch
+    {
+        PendingNotificationType.NewFriend => settings.NewFriendNotifications,
+        _ => settings.ReceiveFriendWishNotifications,
+    };
 
     private async Task<bool> DeliverEvents(UserContext userContext, UserModel recepient, IReadOnlyList<PendingNotificationModel> events)
     {

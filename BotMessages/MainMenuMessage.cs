@@ -93,6 +93,9 @@ $@"
         if (!user.Settings.ReceiveFriendWishNotifications)
             mutedStatuses.Add((SettingsEnum.ReceiveFriendWishNotifications, "Уведомления от друзей"));
 
+        if (!user.Settings.NewFriendNotifications)
+            mutedStatuses.Add((SettingsEnum.NewFriendNotifications, "Новые друзья"));
+
         if (!user.Settings.SendNotifications)
             mutedStatuses.Add((SettingsEnum.SendNotifications, "Уведомления друзьям"));
 

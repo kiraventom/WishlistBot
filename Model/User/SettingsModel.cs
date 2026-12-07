@@ -16,6 +16,9 @@ public class SettingsModel
     /// <summary>Напоминания о днях рождения друзей.</summary>
     public bool BirthdayNotifications { get; set; }
 
+    /// <summary>«Кто-то добавил вас в друзья». Отдельно от уведомлений о вишах друзей.</summary>
+    public bool NewFriendNotifications { get; set; }
+
     /// <summary>Напоминания о чистке вишлиста после праздников.</summary>
     public bool WishlistCleanupNotifications { get; set; }
 
@@ -29,6 +32,7 @@ public class SettingsModel
         BirthdayNotifications = settingsEnum.HasFlag(SettingsEnum.BirthdayNotifications);
         WishlistCleanupNotifications = settingsEnum.HasFlag(SettingsEnum.WishlistCleanupNotifications);
         WishlistFillNotifications = settingsEnum.HasFlag(SettingsEnum.WishlistFillNotifications);
+        NewFriendNotifications = settingsEnum.HasFlag(SettingsEnum.NewFriendNotifications);
     }
 
     public SettingsEnum ToEnum()
@@ -49,6 +53,9 @@ public class SettingsModel
 
         if (WishlistFillNotifications)
             settingsEnum |= SettingsEnum.WishlistFillNotifications;
+
+        if (NewFriendNotifications)
+            settingsEnum |= SettingsEnum.NewFriendNotifications;
 
         return settingsEnum;
     }
