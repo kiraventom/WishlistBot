@@ -54,6 +54,12 @@ public class ShowWishMessage(ILogger logger) : UserBotMessage(logger)
 
         var readOnly = sender.UserId != target.UserId;
 
+        // Флаг «вернуться в Мои брони» приходит с вишами, открытыми из списка броней,
+        // и с кнопкой «Снять бронь» (см. AddClaimLine). Вынимаем его сразу: незабранный
+        // параметр уезжает в данные всех кнопок экрана (BotKeyboard.InitCommonParameters),
+        // переживает снятие брони и заставляет следующий экран снова листать «Мои брони»
+        var returnToMyClaims = parameters.Pop(QueryParameterType.ReturnToMyClaims);
+
         if (readOnly)
         {
             var claimRequested = parameters.Pop(QueryParameterType.ClaimWish);
@@ -169,7 +175,7 @@ public class ShowWishMessage(ILogger logger) : UserBotMessage(logger)
         }
 
         if (readOnly && !wish.IsPermanent)
-            AddClaimLine(userContext, wish, userId, parameters);
+            AddClaimLine(userContext, wish, userId, returnToMyClaims);
 
         string shareText;
         
@@ -196,7 +202,11 @@ $@"
             .NewRow();
 
         // Controls
-        if (parameters.Peek(QueryParameterType.ReturnToMyClaims))
+        // Лента «Моих броней» — только пока виш ещё забронирован зрителем: после «Снять бронь»
+        // его в этом списке уже нет, и листать нечего. Раньше здесь падало на пустом
+        // wish.Claimer (исключение ловил BotMessageSender и показывал «Что-то пошло не так»,
+        // а снятая бронь в это время уже сохранялась — см. коммит апдейта в контроллере)
+        if (returnToMyClaims && wish.ClaimerId == userId)
         {
             userContext.Entry(wish).Reference(w => w.Claimer).Load();
 
@@ -253,7 +263,7 @@ $@"
     /// Строка о брони внизу экрана: кто забронировал и кнопка действия.
     /// Кнопка живёт в тексте (tg-button), а не в reply_markup.
     /// </summary>
-    private void AddClaimLine(UserContext userContext, WishModel wish, int userId, QueryParameterCollection parameters)
+    private void AddClaimLine(UserContext userContext, WishModel wish, int userId, bool returnToMyClaims)
     {
         Text.BlockBreak();
 
@@ -286,7 +296,7 @@ $@"
             QueryParameter.ClaimWish
         };
 
-        if (parameters.Peek(QueryParameterType.ReturnToMyClaims))
+        if (returnToMyClaims)
             claimParameters.Add(QueryParameter.ReturnToMyClaims);
 
         var claimData = Keyboard.AddTextButton<ShowWishQuery>(parameters: [.. claimParameters]);
