@@ -57,7 +57,7 @@ public class ShowWishMessage(ILogger logger) : UserBotMessage(logger)
         // Флаг «вернуться в Мои брони» приходит с вишами, открытыми из списка броней,
         // и с кнопкой «Снять бронь» (см. AddClaimLine). Вынимаем его сразу: незабранный
         // параметр уезжает в данные всех кнопок экрана (BotKeyboard.InitCommonParameters),
-        // переживает снятие брони и заставляет следующий экран снова листать «Мои брони»
+        // поэтому кнопкам ленты броней флаг передаётся явно, а кнопки обычного окна его не видят
         var returnToMyClaims = parameters.Pop(QueryParameterType.ReturnToMyClaims);
 
         if (readOnly)
@@ -202,35 +202,50 @@ $@"
             .NewRow();
 
         // Controls
-        // Лента «Моих броней» — только пока виш ещё забронирован зрителем: после «Снять бронь»
-        // его в этом списке уже нет, и листать нечего. Раньше здесь падало на пустом
-        // wish.Claimer (исключение ловил BotMessageSender и показывал «Что-то пошло не так»,
-        // а снятая бронь в это время уже сохранялась — см. коммит апдейта в контроллере)
-        if (returnToMyClaims && wish.ClaimerId == userId)
+        // Лента «Моих броней» — по броням самого зрителя (он и есть бронирующий: окно
+        // открыто из его списка броней). Именно поэтому берём sender, а не wish.Claimer:
+        // после «Снять бронь» Claimer-а уже нет, а листать брони человек продолжает —
+        // снимает несколько броней подряд, не возвращаясь в список. Раньше здесь падало
+        // на пустом wish.Claimer (исключение ловил BotMessageSender и показывал «Что-то
+        // пошло не так», а снятая бронь в это время уже сохранялась — см. коммит апдейта)
+        if (returnToMyClaims)
         {
-            userContext.Entry(wish).Reference(w => w.Claimer).Load();
-
             // Владелец виша и его профиль нужны для того же порядка, что в списке броней
             // (сортировка по ближайшему ДР) — иначе стрелки ходили бы не по тому списку
-            userContext.Entry(wish.Claimer).Collection(c => c.ClaimedWishes)
+            userContext.Entry(sender).Collection(u => u.ClaimedWishes)
                 .Query().Include(cw => cw.Owner).ThenInclude(owner => owner.Profile).Load();
+            userContext.Entry(wish).Reference(w => w.Owner).Query().Include(owner => owner.Profile).Load();
 
-            var claimedWishes = wish.Claimer.GetSortedClaimedWishes();
+            var claimedWishes = sender.GetSortedClaimedWishes();
 
             var totalCount = claimedWishes.Count;
             var index = claimedWishes.IndexOf(wish);
-            var prevIndex = index - 1;
-            var nextIndex = index + 1;
 
+            // Бронь могли снять прямо на этом экране: виша в списке уже нет, но место,
+            // которое он занимал, известно — по нему и считаем соседей
+            var listed = index >= 0;
+            if (!listed)
+                index = sender.GetClaimSlot(wish);
+
+            var prevIndex = index - 1;
+            var nextIndex = listed ? index + 1 : index;
+
+            // Флаг возврата — явно: он вынут из общих параметров экрана, а по стрелкам
+            // и «Забронировать» лента броней должна остаться
             if (index > 0)
-                Keyboard.AddButton<ShowWishQuery>($"\u2b05\ufe0f {prevIndex + 1}", new QueryParameter(QueryParameterType.WishId, claimedWishes[prevIndex].WishId));
+                Keyboard.AddButton<ShowWishQuery>($"\u2b05\ufe0f {prevIndex + 1}",
+                    new QueryParameter(QueryParameterType.WishId, claimedWishes[prevIndex].WishId),
+                    QueryParameter.ReturnToMyClaims);
 
             // Return to the page of the claims list that contains this wish
             Keyboard.AddButton<MyClaimsQuery>("Назад",
-                new QueryParameter(QueryParameterType.SetListPageTo, TextListMessageUtils.GetPageIndex(index, CompactListMessage.WishesPerPage)));
+                new QueryParameter(QueryParameterType.SetListPageTo,
+                    TextListMessageUtils.GetPageIndex(Math.Min(index, Math.Max(totalCount - 1, 0)), CompactListMessage.WishesPerPage)));
 
-            if (index < totalCount - 1)
-                Keyboard.AddButton<ShowWishQuery>($"{nextIndex + 1} \u27a1\ufe0f", new QueryParameter(QueryParameterType.WishId, claimedWishes[nextIndex].WishId));
+            if (nextIndex < totalCount)
+                Keyboard.AddButton<ShowWishQuery>($"{nextIndex + 1} \u27a1\ufe0f",
+                    new QueryParameter(QueryParameterType.WishId, claimedWishes[nextIndex].WishId),
+                    QueryParameter.ReturnToMyClaims);
         }
         else
         {
@@ -267,12 +282,22 @@ $@"
     {
         Text.BlockBreak();
 
+        // Окно открыто из «Моих броней» — лента броней остаётся и после снятия, поэтому
+        // флаг возврата едет с обеими кнопками: и «Забронировать», и «Снять бронь»
+        var claimParameters = new List<QueryParameter>
+        {
+            new(QueryParameterType.WishId, wish.WishId),
+            QueryParameter.ClaimWish
+        };
+
+        if (returnToMyClaims)
+            claimParameters.Add(QueryParameter.ReturnToMyClaims);
+
         if (wish.ClaimerId is null)
         {
             Text.Verbatim("Этот виш не забронирован ");
 
-            var data = Keyboard.AddTextButton<ShowWishQuery>(
-                parameters: [new QueryParameter(QueryParameterType.WishId, wish.WishId), QueryParameter.ClaimWish]);
+            var data = Keyboard.AddTextButton<ShowWishQuery>(parameters: [.. claimParameters]);
 
             Text.Button("Забронировать", data, style: "success");
             return;
@@ -290,15 +315,6 @@ $@"
         }
 
         // Свою бронь снимаем тем же экраном; из «Моих броней» возвращаемся в список
-        var claimParameters = new List<QueryParameter>
-        {
-            new(QueryParameterType.WishId, wish.WishId),
-            QueryParameter.ClaimWish
-        };
-
-        if (returnToMyClaims)
-            claimParameters.Add(QueryParameter.ReturnToMyClaims);
-
         var claimData = Keyboard.AddTextButton<ShowWishQuery>(parameters: [.. claimParameters]);
 
         Text.Verbatim(" ").Button("Снять бронь", claimData, style: "danger");

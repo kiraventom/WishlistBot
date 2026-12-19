@@ -63,11 +63,37 @@ public static class UserModelExtensions
         // Брони постоянных вишей в базе остаются, но в «Моих бронях» не показываются
         return userModel.ClaimedWishes
             .Where(wish => wish.HasVisibleClaim)
-            .OrderBy(wish => BirthdayUtils.GetNextBirthdayOrMax(wish.Owner, today))
-            .ThenBy(wish => wish.Owner.FirstName)
-            .ThenBy(wish => wish.Order)
+            .OrderClaims(today)
             .ToList();
     }
+
+    /// <summary>
+    /// Место, которое виш занимал бы в «Моих бронях», — сколько броней идёт до него.
+    /// Нужно вишу, у которого бронь только что сняли на этом же экране: в списке его уже
+    /// нет, а листать брони человек продолжает (снимает несколько броней подряд), поэтому
+    /// стрелки и «Назад» должны вести к соседям. Порядок — тот же, что у
+    /// <see cref="GetSortedClaimedWishes"/>.
+    /// </summary>
+    public static int GetClaimSlot(this UserModel userModel, WishModel wish)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+
+        // Виш добавляем в конец перед сортировкой: OrderBy устойчив, так что равные ключи
+        // (например, два виша одного владельца) не переставят друг друга
+        var ordered = userModel.ClaimedWishes
+            .Where(claimedWish => claimedWish.HasVisibleClaim)
+            .Append(wish)
+            .OrderClaims(today)
+            .ToList();
+
+        return ordered.IndexOf(wish);
+    }
+
+    private static IOrderedEnumerable<WishModel> OrderClaims(this IEnumerable<WishModel> wishes, DateOnly today) =>
+        wishes
+            .OrderBy(wish => BirthdayUtils.GetNextBirthdayOrMax(wish.Owner, today))
+            .ThenBy(wish => wish.Owner.FirstName)
+            .ThenBy(wish => wish.Order);
 
     public static string GetSubscribeLink(this UserModel userModel) => $"https://t.me/{Config.Instance.Username}?start={userModel.SubscribeId}";
 
