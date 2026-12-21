@@ -4,6 +4,7 @@ using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Polling;
 using WishlistBot.Actions;
+using WishlistBot.BotMessages;
 using WishlistBot.Listeners;
 using WishlistBot.Media;
 using WishlistBot.Model.User;
@@ -39,6 +40,11 @@ public class TelegramController(ILogger logger, ITelegramBotClient client, BotMe
     {
         logger.Information("Received update: {updateType}", update.Type);
 
+        // Пока экран не ушёл пользователю (и не собрался без ошибок), транзакция не
+        // коммитится: любое исключение до или во время сборки/отправки экрана откатывает
+        // все правки апдейта — «бронь снялась + ошибка» так больше не выходит
+        Exception failure = null;
+
         using (var userContext = UserContext.Create())
         {
             using (var transaction = userContext.Database.BeginTransaction())
@@ -57,17 +63,77 @@ public class TelegramController(ILogger logger, ITelegramBotClient client, BotMe
 
                     userContext.SaveChanges();
                     transaction.Commit();
-
-                    // После коммита: скачать только что загруженные картинки и убрать
-                    // блобы, на которые больше никто не ссылается
-                    await MediaStorage.Instance.FlushAsync();
                 }
                 catch (Exception e)
                 {
                     transaction.Rollback();
-                    logger.Error(e.ToString());
+                    failure = e;
                 }
             }
+        }
+
+        if (failure is not null)
+        {
+            logger.Error(failure.ToString());
+            await ReportFailureAsync(update);
+            return;
+        }
+
+        // После коммита: скачать только что загруженные картинки и убрать
+        // блобы, на которые больше никто не ссылается. Ошибка тут апдейт уже не
+        // откатит — только лог
+        try
+        {
+            await MediaStorage.Instance.FlushAsync();
+        }
+        catch (Exception e)
+        {
+            logger.Error(e.ToString());
+        }
+    }
+
+    /// <summary>
+    /// Ответ пользователю, когда апдейт упал: «часики» на кнопке (ответ на callback_query)
+    /// и экран «Что-то пошло не так» — новым контекстом и вне транзакции апдейта, чтобы
+    /// в него не утекли правки, которые откатились вместе с ней.
+    /// </summary>
+    private async Task ReportFailureAsync(Update update)
+    {
+        var callbackQuery = update.CallbackQuery;
+        var sender = callbackQuery?.From ?? update.Message?.From;
+
+        if (callbackQuery is not null)
+        {
+            try
+            {
+                // Без ответа на нажатие в клиенте до таймаута крутятся «часики»
+                await messageSender.AnswerCallbackQuery(callbackQuery.Id, null);
+            }
+            catch (Exception e)
+            {
+                logger.Error("Failed to answer callback query [{callbackQueryId}]: {error}", callbackQuery.Id, e.ToString());
+            }
+        }
+
+        if (sender is null)
+            return;
+
+        try
+        {
+            using var userContext = UserContext.Create();
+            using var transaction = userContext.Database.BeginTransaction();
+
+            var user = userContext.GetOrAddUser(sender.Id, sender.FirstName, sender.Username);
+
+            await messageSender.SendOrEdit(userContext, user.UserId, new InvalidMessage(logger), forceNewMessage: true);
+
+            userContext.SaveChanges();
+            transaction.Commit();
+        }
+        catch (Exception e)
+        {
+            // Экран ошибки — последняя линия: если не ушёл и он, остаётся только лог
+            logger.Fatal("Failed to report failure to [{telegramId}]: {error}", sender.Id, e.ToString());
         }
     }
 

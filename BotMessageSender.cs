@@ -16,7 +16,11 @@ namespace WishlistBot;
 /// <summary>
 /// Отправка экранов бота: решает, править ли текущее сообщение пользователя или слать
 /// новое, хранит <see cref="UserModel.LastBotMessageId"/>, убирает клавиатуру со старого
-/// сообщения и прячет тексты вида «что-то пошло не так» в <see cref="InvalidMessage"/>.
+/// сообщения.
+///
+/// Исключение из сборки экрана не глотается: оно уходит в <see cref="TelegramController"/>,
+/// тот откатывает транзакцию апдейта и показывает «что-то пошло не так» уже новым контекстом.
+/// Уведомления — другое дело: их падение только логируется, апдейт из-за них не падает.
 ///
 /// Экраны уходят rich-сообщениями (<c>sendRichMessage</c> / <c>editMessageText</c> с полем
 /// <c>rich_message</c>): текст собирается в Rich Markdown, а картинка — медиа-блок внутри
@@ -41,27 +45,14 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
         }
         catch (Exception e)
         {
-            if (botMessage is InvalidMessage)
-            {
-                logger.Fatal("Failed to initialize {invalidMessageName}, shit got real", nameof(InvalidMessage));
-                return null;
-            }
-            else
-            {
-                logger.Fatal(e.ToString());
+            logger.Fatal(e.ToString());
 
-                // Do not send invalid message as notification, it's useless and annoying
-                if (botMessage is not INotificationMessage)
-                {
-                    var invalidMessage = new InvalidMessage(logger);
-                    var sentMessage = await SendOrEdit(userContext, userId, invalidMessage, forceNewMessage: true);
-                    return sentMessage;
-                }
-                else
-                {
-                    return null;
-                }
-            }
+            // Уведомление не владеет экраном: из-за его падения апдейт ронять не надо
+            if (botMessage is INotificationMessage)
+                return null;
+
+            // А экран — роняем: транзакцию апдейта откатит TelegramController
+            throw;
         }
 
         try
