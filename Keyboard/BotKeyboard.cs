@@ -41,6 +41,16 @@ public class BotKeyboard()
 
     public void InitCommonParameters(QueryParameterCollection commonParameters) => _commonParameters = commonParameters;
 
+    /// <summary>
+    /// Убирает кнопки (и в клавиатуре, и в тексте), оставляя общие параметры экрана:
+    /// экран рисуется заново из view model (<c>ViewModelMessage.RenderScreen</c>).
+    /// </summary>
+    public void ResetButtons()
+    {
+        _rows.Clear();
+        _textQueries.Clear();
+    }
+
     public BotKeyboard AddButton<T>(string customCaption = null) where T : IQuery, new() => AddButton<T>(customCaption, []);
 
     public BotKeyboard AddButton<T>(params QueryParameter[] parameters) where T : IQuery, new() => AddButton<T>(null, parameters);
