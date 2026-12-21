@@ -1,6 +1,7 @@
 using Serilog;
 using WishlistBot.QueryParameters;
 using WishlistBot.Queries;
+using WishlistBot.ViewModels;
 
 namespace WishlistBot.BotMessages.EditWish;
 
@@ -18,7 +19,7 @@ public class NewWishMessage(ILogger logger) : WishDraftMessage(logger)
         return false;
     }
 
-    protected override void AddControls(bool isEditing, long wishId)
+    protected override void AddControls(WishDraftViewModel wishDraft)
     {
         Keyboard.AddButton<ShowWishQuery>("Готово", QueryParameter.SaveDraft);
         Keyboard.AddButton<CompactListQuery>("Отмена");

@@ -6,6 +6,7 @@ using WishlistBot.Model.User;
 using Microsoft.EntityFrameworkCore;
 using WishlistBot.Queries;
 using WishlistBot.Queries.EditWish;
+using WishlistBot.ViewModels;
 
 namespace WishlistBot.BotMessages.EditWish;
 
@@ -14,8 +15,12 @@ namespace WishlistBot.BotMessages.EditWish;
 /// Новый виш и правка существующего показывают одно и то же, различаются подписью и нижними
 /// кнопками, поэтому общая часть живёт здесь, а варианты — в <see cref="NewWishMessage"/>
 /// и <see cref="EditWishMessage"/>.
+///
+/// Разделено на два шага (этап 2 «экран сначала, коммит потом»): <see cref="Collect"/> читает
+/// и меняет черновик (заводит его под правку виша, переключает тип, применяет цену и «очистить
+/// поле») и отдаёт плоскую view model, <see cref="Render"/> рисует текст и кнопки уже только из неё.
 /// </summary>
-public abstract class WishDraftMessage(ILogger logger) : UserBotMessage(logger)
+public abstract class WishDraftMessage(ILogger logger) : ViewModelMessage<WishDraftViewModel>(logger)
 {
     /// <summary>
     /// Какой виш правим. Параметр <paramref name="wishId"/> заполняется, только если метод
@@ -24,7 +29,7 @@ public abstract class WishDraftMessage(ILogger logger) : UserBotMessage(logger)
     protected abstract bool TryGetEditedWishId(QueryParameterCollection parameters, out long wishId);
 
     /// <summary>Нижние кнопки окна: у нового виша и у существующего они разные.</summary>
-    protected abstract void AddControls(bool isEditing, long wishId);
+    protected abstract void AddControls(WishDraftViewModel wishDraft);
 
     private const string EditCaption = "Изменить";
     private const string DeleteCaption = "Удалить";
@@ -63,7 +68,7 @@ public abstract class WishDraftMessage(ILogger logger) : UserBotMessage(logger)
     private string DeleteData(WishPropertyType property) =>
         Keyboard.AddTextButton<EditWishQuery>(parameters: new QueryParameter(QueryParameterType.ClearWishProperty, (int)property));
 
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task<WishDraftViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
         var user = userContext.Users
             .Include(u => u.CurrentWish)
@@ -95,10 +100,6 @@ public abstract class WishDraftMessage(ILogger logger) : UserBotMessage(logger)
         if (parameters.Pop(QueryParameterType.ToggleWishPermanence))
             wishDraft.IsPermanent = !wishDraft.IsPermanent;
 
-        // Кнопки полей переехали в текст (tg-button рядом с каждым параметром),
-        // в клавиатуре остались только «Готово» / «Отмена» / «Удалить»
-        AddControls(isEditing, wishId);
-
         if (parameters.Pop(QueryParameterType.SetPriceTo, out var priceValue))
         {
             var price = (Price)priceValue;
@@ -125,15 +126,29 @@ public abstract class WishDraftMessage(ILogger logger) : UserBotMessage(logger)
             }
         }
 
-        if (parameters.Pop(QueryParameterType.ShowHelp))
+        return Task.FromResult(new WishDraftViewModel(
+            IsEditing: isEditing,
+            WishId: wishId,
+            Name: wishDraft.Name,
+            Description: wishDraft.Description,
+            Links: wishDraft.Links.Select(link => link.Url).ToList(),
+            MediaKey: wishDraft.MediaKey,
+            PriceRange: wishDraft.PriceRange,
+            IsPermanent: wishDraft.IsPermanent,
+            ShowHelp: parameters.Pop(QueryParameterType.ShowHelp)));
+    }
+
+    /// <summary>Отрисовка: только текст и кнопки из view model, база не нужна.</summary>
+    protected override void Render(WishDraftViewModel wishDraft)
+    {
+        if (wishDraft.ShowHelp)
             AlertText = PermanentWishHelp;
 
-        var name = wishDraft.Name;
-        var description = wishDraft.Description;
-        var links = wishDraft.Links;
-        var priceRange = wishDraft.PriceRange;
+        // Кнопки полей переехали в текст (tg-button рядом с каждым параметром),
+        // в клавиатуре остались только «Готово» / «Отмена» / «Удалить»
+        AddControls(wishDraft);
 
-        Text.Heading(isEditing ? "Редактирование виша" : "Добавление виша");
+        Text.Heading(wishDraft.IsEditing ? "Редактирование виша" : "Добавление виша");
 
         // Фото — медиа-блок в теле окна, а не отдельное сообщение с подписью
         Text.Media(wishDraft.MediaKey);
@@ -146,41 +161,41 @@ public abstract class WishDraftMessage(ILogger logger) : UserBotMessage(logger)
             emptyCaption: "Добавить");
 
         // Название: значение, а за ним — кнопки «максимально справа»
-        Text.BlockBreak().Bold("Название: ").Monospace(name).Verbatim(" ");
+        Text.BlockBreak().Bold("Название: ").Monospace(wishDraft.Name).Verbatim(" ");
         AddEditButtons(Keyboard.AddTextButton<SetWishNameQuery>(), null);
 
         // Описание и ссылки-блоки: кнопки справа от двоеточия, значение — следующей строкой
-        AddField("Описание", description is not null,
-            text => text.Quote(description),
+        AddField("Описание", wishDraft.Description is not null,
+            text => text.Quote(wishDraft.Description),
             Keyboard.AddTextButton<SetWishDescriptionQuery>(),
             DeleteData(WishPropertyType.Description));
 
-        if (links.Count == 1)
+        if (wishDraft.Links.Count == 1)
         {
             // Одна ссылка — всё в одну строку: «Ссылка: <ссылка> ✏️ 🗑»
-            Text.BlockBreak().Bold("Ссылка: ").InlineUrl(links[0].Url);
+            Text.BlockBreak().Bold("Ссылка: ").InlineUrl(wishDraft.Links[0]);
             Text.Verbatim(" ");
             AddEditButtons(Keyboard.AddTextButton<SetWishLinksQuery>(), DeleteData(WishPropertyType.Links));
         }
         else
         {
-            AddField("Ссылки", links.Count != 0,
-                text => text.Bullets(links.Count, (line, index) => line.InlineUrl(links[index].Url)),
+            AddField("Ссылки", wishDraft.Links.Count != 0,
+                text => text.Bullets(wishDraft.Links.Count, (line, index) => line.InlineUrl(wishDraft.Links[index])),
                 Keyboard.AddTextButton<SetWishLinksQuery>(),
-                links.Count != 0 ? DeleteData(WishPropertyType.Links) : null,
+                wishDraft.Links.Count != 0 ? DeleteData(WishPropertyType.Links) : null,
                 emptyCaption: "Добавить");
         }
 
         // Цена: значение, затем кнопки — как у названия
         Text.BlockBreak().Bold("Цена: ");
 
-        if (priceRange == Price.NotSet)
+        if (wishDraft.PriceRange == Price.NotSet)
         {
             Text.Verbatim("Не указано ").Button("Указать", Keyboard.AddTextButton<SetWishPriceQuery>());
         }
         else
         {
-            Text.Monospace(MessageTextUtils.PriceToString(priceRange)).Verbatim(" ");
+            Text.Monospace(MessageTextUtils.PriceToString(wishDraft.PriceRange)).Verbatim(" ");
             AddEditButtons(Keyboard.AddTextButton<SetWishPriceQuery>(), DeleteData(WishPropertyType.Price));
         }
 
@@ -199,7 +214,5 @@ public abstract class WishDraftMessage(ILogger logger) : UserBotMessage(logger)
             Text.Verbatim(" ").Button("Что это?",
                 Keyboard.AddTextButton<EditWishQuery>(parameters: QueryParameter.ShowHelp), style: "primary");
         }
-
-        return Task.CompletedTask;
     }
 }
