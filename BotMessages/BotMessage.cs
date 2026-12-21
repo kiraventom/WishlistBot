@@ -18,7 +18,9 @@ public abstract class BotMessage(ILogger logger)
 
     protected ILogger Logger { get; } = logger;
 
-    public MessageText Text { get; } = new();
+    // Текст пересоздаётся при повторной отрисовке экрана из view model
+    // (ViewModelMessage.RenderScreen), поэтому сеттер закрыт для потомков, но есть.
+    public MessageText Text { get; protected set; } = new();
     public BotKeyboard Keyboard { get; } = new();
 
     /// <summary>
