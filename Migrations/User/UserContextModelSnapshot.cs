@@ -47,6 +47,9 @@ namespace WishlistBot.Migrations.User
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("FriendId")
                         .HasColumnType("INTEGER");
 
@@ -326,6 +329,9 @@ namespace WishlistBot.Migrations.User
                     b.Property<int>("BotState")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("FirstName")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -474,6 +480,9 @@ namespace WishlistBot.Migrations.User
                     b.Property<int?>("ClaimerId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Description")
                         .HasColumnType("TEXT");
 
@@ -510,6 +519,9 @@ namespace WishlistBot.Migrations.User
                     b.Property<int>("WishViewSettingsId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("TEXT");
 
                     b.Property<bool>("Descending")
                         .HasColumnType("INTEGER");

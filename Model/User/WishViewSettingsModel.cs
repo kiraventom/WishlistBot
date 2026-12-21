@@ -12,6 +12,12 @@ public class WishViewSettingsModel : IViewerTarget, IListPage
     public int TargetId { get; set; }
     public int ViewerId { get; set; }
 
+    /// <summary>
+    /// Когда зритель впервые открыл этот чужой вишлист (UTC).
+    /// NULL у пар, заведённых до появления даты.
+    /// </summary>
+    public DateTime? CreatedAt { get; set; }
+
     [ForeignKey(nameof(TargetId))]
     [DeleteBehavior(DeleteBehavior.Cascade)]
     public UserModel Target { get; set; }

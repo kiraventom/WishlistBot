@@ -21,6 +21,9 @@ public class WishModel
     [Required] public string Name { get; set; }
     public string Description { get; set; }
 
+    /// <summary>Когда виш добавили (UTC). NULL у вишей, созданных до появления даты.</summary>
+    public DateTime? CreatedAt { get; set; }
+
     /// <summary>Ключ картинки в медиа-хранилище (см. <see cref="MediaItemModel"/>).</summary>
     public string MediaKey { get; set; }
     public Price PriceRange { get; set; }

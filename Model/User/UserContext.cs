@@ -46,7 +46,42 @@ public class UserContext : DbContext
 
         MediaStorage.ReleaseLater(releasedMediaKeys);
 
+        AssignCreationDates();
+
         return base.SaveChanges();
+    }
+
+    /// <summary>
+    /// Дата появления строки в базе ставится в одном месте — здесь, как Order у вишей
+    /// (<see cref="OrderAssignmentInterceptor"/>): через SaveChanges проходит любая новая
+    /// строка, и забыть дату в очередном месте создания уже нельзя. Своё значение
+    /// (переданное вызывающим кодом или тестом) не трогаем.
+    /// </summary>
+    private void AssignCreationDates()
+    {
+        var now = DateTime.UtcNow;
+
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State != EntityState.Added)
+                continue;
+
+            switch (entry.Entity)
+            {
+                case UserModel user when user.CreatedAt is null:
+                    user.CreatedAt = now;
+                    break;
+                case WishModel wish when wish.CreatedAt is null:
+                    wish.CreatedAt = now;
+                    break;
+                case FriendModel friendship when friendship.CreatedAt is null:
+                    friendship.CreatedAt = now;
+                    break;
+                case WishViewSettingsModel viewSettings when viewSettings.CreatedAt is null:
+                    viewSettings.CreatedAt = now;
+                    break;
+            }
+        }
     }
 
     public static UserContext Create()

@@ -22,6 +22,12 @@ public class FriendModel
     /// <summary>Пользователь, который находится в списке друзей владельца.</summary>
     public int FriendId { get; set; }
 
+    /// <summary>
+    /// Когда дружба появилась (UTC). У зеркальной пары строк дата одна и та же.
+    /// NULL у дружб, заведённых до появления даты.
+    /// </summary>
+    public DateTime? CreatedAt { get; set; }
+
     [ForeignKey(nameof(UserId))]
     [InverseProperty(nameof(UserModel.Friends))]
     [DeleteBehavior(DeleteBehavior.Cascade)]
