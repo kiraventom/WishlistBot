@@ -2,6 +2,7 @@ using Serilog;
 using WishlistBot.QueryParameters;
 using WishlistBot.Queries;
 using WishlistBot.Queries.EditWish;
+using WishlistBot.ViewModels;
 
 namespace WishlistBot.BotMessages.EditWish;
 
@@ -18,13 +19,13 @@ public class EditWishMessage(ILogger logger) : WishDraftMessage(logger)
     protected override bool TryGetEditedWishId(QueryParameterCollection parameters, out long wishId) =>
         parameters.Peek(QueryParameterType.WishId, out wishId);
 
-    protected override void AddControls(bool isEditing, long wishId)
+    protected override void AddControls(WishDraftViewModel wishDraft)
     {
-        if (isEditing)
+        if (wishDraft.IsEditing)
         {
-            Keyboard.AddButton<ConfirmDeleteWishQuery>(new QueryParameter(QueryParameterType.WishId, wishId));
+            Keyboard.AddButton<ConfirmDeleteWishQuery>(new QueryParameter(QueryParameterType.WishId, wishDraft.WishId));
             Keyboard.NewRow();
-            Keyboard.AddButton<ShowWishQuery>("Готово", QueryParameter.SaveDraft, new QueryParameter(QueryParameterType.WishId, wishId));
+            Keyboard.AddButton<ShowWishQuery>("Готово", QueryParameter.SaveDraft, new QueryParameter(QueryParameterType.WishId, wishDraft.WishId));
             Keyboard.AddButton<ShowWishQuery>("Отмена");
         }
         else
