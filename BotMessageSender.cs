@@ -88,6 +88,7 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
                     // нечего, и пересылать новое сообщение тоже не надо — Telegram уже
                     // показывает ровно то, что мы собрали
                     logger.Debug("Screen of [{userId}] did not change, nothing to edit", userModel.UserId);
+                    botMessage.ApplyDeliveredState(userModel);
                     return null;
                 }
                 catch (Exception e)
@@ -111,6 +112,7 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
                 logger.Information("Edited [{messageId}] for [{userId}] to '{text}'", userModel.LastBotMessageId, userModel.UserId, text);
             }
 
+            botMessage.ApplyDeliveredState(userModel);
             await RememberFileIds(text, message);
 
             // Уведомление не владеет интерфейсом: экран остаётся тем же, его клавиатуру
@@ -127,7 +129,10 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
         catch (Exception e)
         {
             logger.Fatal(e.ToString());
-            return null;
+            if (botMessage is INotificationMessage)
+                return null;
+
+            throw;
         }
 
         return message;

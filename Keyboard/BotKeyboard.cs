@@ -39,7 +39,7 @@ public class BotKeyboard()
         return data;
     }
 
-    public void InitCommonParameters(QueryParameterCollection commonParameters) => _commonParameters = commonParameters;
+    public void InitCommonParameters(QueryParameterCollection commonParameters) => _commonParameters = new QueryParameterCollection(commonParameters);
 
     /// <summary>
     /// Убирает кнопки (и в клавиатуре, и в тексте), оставляя общие параметры экрана:

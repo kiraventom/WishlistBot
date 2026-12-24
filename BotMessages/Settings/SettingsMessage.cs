@@ -22,6 +22,8 @@ public class SettingsMessage(ILogger logger) : UserBotMessage(logger)
             user.Settings.SetFromEnum(newSettingsEnum);
         }
 
+        Keyboard.InitCommonParameters(parameters);
+
         var settingsEnum = user.Settings.ToEnum();
 
         Text.Heading("Настройки уведомлений");

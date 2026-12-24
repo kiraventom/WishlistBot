@@ -24,6 +24,8 @@ public class FriendMessage(ILogger logger) : UserBotMessage(logger)
         // иначе она подменит запомненную страницу вишлиста
         parameters.Pop(QueryParameterType.SetListPageTo);
 
+        Keyboard.InitCommonParameters(parameters);
+
         parameters.Peek(QueryParameterType.UserId, out var targetId);
 
         var target = userContext.Users

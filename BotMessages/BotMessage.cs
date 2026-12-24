@@ -15,6 +15,7 @@ namespace WishlistBot.BotMessages;
 public abstract class BotMessage(ILogger logger)
 {
     private bool _isInited;
+    private string _queryParams;
 
     protected ILogger Logger { get; } = logger;
 
@@ -122,11 +123,18 @@ public abstract class BotMessage(ILogger logger)
         if (parameters.Pop(QueryParameterType.ForceNewMessage))
             ForceNewMessage = true;
 
-        Keyboard.InitCommonParameters(parameters);
-
         await InitInternal(userContext, user.UserId, parameters);
 
-        if (isNotification)
+        // Кнопки в тексте сериализуются при рендере. Такие экраны делают
+        // снимок после разбора параметров, перед сборкой текста.
+        Keyboard.InitCommonParameters(parameters);
+        _queryParams = parameters.ToString();
+        _isInited = true;
+    }
+
+    public void ApplyDeliveredState(UserModel user)
+    {
+        if (this is INotificationMessage)
         {
             // Кнопки уведомления (например, «В главное меню») должны работать, но не должны
             // вытеснять кнопки текущего экрана.
@@ -140,15 +148,11 @@ public abstract class BotMessage(ILogger logger)
                 user.AllowedQueries = string.Join(';', allowed);
             }
 
-            _isInited = true;
             return;
         }
 
-        // Parameters can change during message initialization
-        user.QueryParams = parameters.ToString();
+        user.QueryParams = _queryParams;
         user.AllowedQueries = string.Join(';', Keyboard.EnumerateQueries());
-
-        _isInited = true;
     }
     
     protected void DeleteWish(UserContext userContext, UserModel user, WishModel wishToDelete)
