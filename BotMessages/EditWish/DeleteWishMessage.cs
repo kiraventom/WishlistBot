@@ -5,18 +5,17 @@ using WishlistBot.Notification;
 using WishlistBot.QueryParameters;
 using WishlistBot.Model.User;
 using Microsoft.EntityFrameworkCore;
+using WishlistBot.ViewModels;
 
 namespace WishlistBot.BotMessages.EditWish;
 
 [AllowedTypes(QueryParameterType.WishId)]
 [ChildMessage(typeof(ConfirmDeleteWishMessage))]
 [MessageFor(typeof(DeleteWishQuery))]
-public class DeleteWishMessage(ILogger logger) : BotMessage(logger)
+public class DeleteWishMessage(ILogger logger) : ViewModelMessage<DeleteWishViewModel>(logger)
 {
-    protected override async Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override async Task<DeleteWishViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        Keyboard.AddButton<CompactListQuery>("Назад к моим вишам");
-        
         parameters.Peek(QueryParameterType.WishId, out var wishId);
 
         var user = userContext.Users
@@ -32,16 +31,12 @@ public class DeleteWishMessage(ILogger logger) : BotMessage(logger)
         {
             Logger.Error("Can't delete wish {id} from user {userId}, not found", wishId, user.UserId);
             user.CurrentWish = null;
-            return;
+            return new DeleteWishViewModel(Deleted: false);
         }
-        else
-        {
-            DeleteWish(userContext, user, deletedWish);
-        }
+
+        DeleteWish(userContext, user, deletedWish);
 
         user.CurrentWish = null;
-
-        Text.Italic("Виш удалён!");
 
         var deleteWishNotification = new NotificationModel()
         {
@@ -52,5 +47,13 @@ public class DeleteWishMessage(ILogger logger) : BotMessage(logger)
         deleteWishNotification.SetExtraString(deletedWishName);
 
         await NotificationService.Instance.SendToClaimer(deleteWishNotification, userContext, deletedWishRecipientId);
+        return new DeleteWishViewModel(Deleted: true);
+    }
+
+    protected override void Render(DeleteWishViewModel viewModel)
+    {
+        Keyboard.AddButton<CompactListQuery>("Назад к моим вишам");
+        if (viewModel.Deleted)
+            Text.Italic("Виш удалён!");
     }
 }
