@@ -6,17 +6,25 @@ using Microsoft.EntityFrameworkCore;
 using WishlistBot.Queries.Profile;
 using WishlistBot.Text;
 
+using WishlistBot.ViewModels;
+
 namespace WishlistBot.BotMessages.Profile;
 
 [ChildMessage(typeof(EditProfileMessage))]
 [MessageFor(typeof(SetProfileBirthdayQuery))]
-public class SetProfileBirthdayMessage(ILogger logger) : BotMessage(logger)
+public class SetProfileBirthdayMessage(ILogger logger) : ViewModelMessage<SetProfileBirthdayViewModel>(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task<SetProfileBirthdayViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
         var user = userContext.Users.Include(u => u.Profile).First(u => u.UserId == userId);
+        parameters.Pop(QueryParameterType.UserId, out _);
+        user.BotState = BotState.ListenForBirthday;
+        return Task.FromResult(new SetProfileBirthdayViewModel(user.Profile.Birthday?.ToString()));
+    }
 
-        if (user.Profile.Birthday is not { } birthday)
+    protected override void Render(SetProfileBirthdayViewModel viewModel)
+    {
+        if (viewModel.BirthdayText is not { } birthdayString)
         {
             Text.Verbatim("Укажите дату рождения в формате ").Monospace("ДД.ММ.ГГГГ")
                 .LineBreak()
@@ -24,9 +32,6 @@ public class SetProfileBirthdayMessage(ILogger logger) : BotMessage(logger)
         }
         else
         {
-            // У скрытого года в дате его нет: «10.03»
-            var birthdayString = birthday.ToString();
-
             Text
                .Bold("Указанная дата рождения: ").Monospace(birthdayString)
                .Verbatim(" ").CopyButton("Скопировать", birthdayString)
@@ -36,11 +41,6 @@ public class SetProfileBirthdayMessage(ILogger logger) : BotMessage(logger)
         Keyboard
            .NewRow()
            .AddButton<EditProfileQuery>("Отмена");
-
-
-        user.BotState = BotState.ListenForBirthday;
-
-        return Task.CompletedTask;
     }
 }
 
