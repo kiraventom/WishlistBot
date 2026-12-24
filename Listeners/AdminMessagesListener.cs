@@ -52,6 +52,6 @@ public class AdminMessagesListener(ILogger logger, BotMessageSender sender) : IL
     private async Task SendFinishAddBroadcastMessage(UserContext userContext, UserModel user, BroadcastModel broadcast)
     {
         var message = new FinishAddBroadcastMessage(logger, broadcast);
-        await sender.SendOrEdit(userContext, user.UserId, message, forceNewMessage: true);
+        await ScreenDelivery.Run(sender, userContext, user.UserId, message, forceNewMessage: true);
     }
 }

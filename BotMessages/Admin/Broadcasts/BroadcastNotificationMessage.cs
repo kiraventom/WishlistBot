@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Notification;
 using WishlistBot.Queries;
 using WishlistBot.QueryParameters;
@@ -16,20 +18,9 @@ public class BroadcastNotificationMessage : BotMessage, INotificationMessage
         _broadcastId = broadcastId;
     }
 
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        Keyboard.AddButton<MainMenuQuery>("В главное меню", QueryParameter.ForceNewMessage);
-
-        var broadcast = userContext.Broadcasts.AsNoTracking().First(b => b.BroadcastId == _broadcastId);
-
-        Text.Media(broadcast.MediaKey);
-
-        // Текст рассылки многострочный, а курсив через пустую строку не тянется:
-        // подчёркивания уехали бы в текст пользователям
-        Text.Bold("Рассылка от разработчика:")
-            .LineBreak()
-            .ItalicMultiline(broadcast.Text);
-
+        (Text, Keyboard) = BroadcastNotificationRenderer.Render(BroadcastNotificationScreenCommand.Execute(userContext, parameters, _broadcastId));
         return Task.CompletedTask;
     }
 }

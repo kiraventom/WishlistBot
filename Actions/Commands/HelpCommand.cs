@@ -11,6 +11,6 @@ public class HelpCommand(ILogger logger, BotMessageSender sender) : Command(logg
 
    public override async Task ExecuteAsync(UserContext userContext, UserModel user, string actionText)
    {
-      await Sender.SendOrEdit(userContext, user.UserId, new HelpMessage(Logger), forceNewMessage: true);
+      await ScreenDelivery.Run(Sender, userContext, user.UserId, new HelpMessage(Logger), forceNewMessage: true);
    }
 }

@@ -3,7 +3,6 @@ using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
-using Microsoft.EntityFrameworkCore;
 using Serilog;
 using WishlistBot.BotMessages;
 using WishlistBot.Media;
@@ -29,111 +28,58 @@ namespace WishlistBot;
 /// </summary>
 public class BotMessageSender(ILogger logger, ITelegramBotClient client)
 {
-    public async Task<Message> SendOrEdit(UserContext userContext, int userId, BotMessage botMessage, bool forceNewMessage = false)
+    // Старые харнесы используют этот вход для подготовки и доставки.
+    public Task<Message> SendOrEdit(UserContext userContext, int userId, BotMessage botMessage, bool forceNewMessage = false) =>
+        ScreenDelivery.Run(this, userContext, userId, botMessage, forceNewMessage);
+
+    internal async Task<Message> DeliverScreen(long chatId, int userId, int? lastMessageId,
+        MessageText text, InlineKeyboardMarkup keyboardMarkup, bool shouldSendNewMessage, bool clearOldKeyboard)
     {
-        // FilterPositions в BotMessage больше не ходит в базу сам — ListPositions
-        // должен быть загружен здесь, вместе с остальными спутниками пользователя
-        var userModel = userContext.Users
-            .Include(u => u.ListPositions)
-            .First(u => u.UserId == userId);
-
         Message message;
-
-        try
+        if (shouldSendNewMessage)
         {
-            await botMessage.Init(userContext, userModel);
+            message = await SendRichMessage(chatId, text, keyboardMarkup);
+            logger.Information("Sent '{text}' to [{id}] with inline keyboard, messageId [{messageId}]", text, userId, message.MessageId);
         }
-        catch (Exception e)
+        else
         {
-            logger.Fatal(e.ToString());
-
-            // Уведомление не владеет экраном: из-за его падения апдейт ронять не надо
-            if (botMessage is INotificationMessage)
-                return null;
-
-            // А экран — роняем: транзакцию апдейта откатит TelegramController
-            throw;
-        }
-
-        try
-        {
-            var text = botMessage.Text;
-            var keyboardMarkup = botMessage.Keyboard.ToInlineKeyboardMarkup();
-
-            var shouldSendNewMessage =
-                // null — у человека ещё нет ни одного сообщения от бота (первый заход
-                // по ссылке): это тоже «слать новое», иначе ниже падает `.Value`
-                userModel.LastBotMessageId is null or < 0
-                || botMessage.ForceNewMessage
-                || forceNewMessage
-                // Между экраном и этим вводом приходило уведомление: экран остаётся выше него,
-                // поэтому отвечаем новым сообщением, чтобы экран всегда был снизу
-                || userModel.NotifiedSinceLastMessage
-                || userModel.ReceivedBroadcasts.Any(b => b.MessageId == userModel.LastBotMessageId);
-
-            if (shouldSendNewMessage)
+            try
             {
-                message = await SendRichMessage(userModel.TelegramId, text, keyboardMarkup);
-                logger.Information("Sent '{text}' to [{id}] with inline keyboard, messageId [{messageId}]", text, userModel.UserId, message.MessageId);
+                message = await EditRichMessage(chatId, lastMessageId.Value, text, keyboardMarkup);
             }
-            else
+            catch (Exception e) when (IsMessageNotModified(e))
             {
+                // «Что это?» и подобные запросы перерисовывают тот же экран: править
+                // нечего, и пересылать новое сообщение тоже не надо — Telegram уже
+                // показывает ровно то, что мы собрали
+                logger.Debug("Screen of [{userId}] did not change, nothing to edit", userId);
+                return null;
+            }
+            catch (Exception e)
+            {
+                // Сообщение могло быть отправлено старой версией бота (обычный текст или
+                // фото с подписью) и не принять rich-разметку — тогда шлём новое и убираем старое
+                logger.Information("Failed to edit message [{messageId}] into a rich message ({error}), sending a new one", lastMessageId, e.Message);
+
+                message = await SendRichMessage(chatId, text, keyboardMarkup);
+
                 try
                 {
-                    message = await EditRichMessage(userModel.TelegramId, userModel.LastBotMessageId.Value, text, keyboardMarkup);
+                    await client.DeleteMessage(chatId: chatId, messageId: lastMessageId.Value);
                 }
-                catch (Exception e) when (IsMessageNotModified(e))
+                catch (Exception)
                 {
-                    // «Что это?» и подобные запросы перерисовывают тот же экран: править
-                    // нечего, и пересылать новое сообщение тоже не надо — Telegram уже
-                    // показывает ровно то, что мы собрали
-                    logger.Debug("Screen of [{userId}] did not change, nothing to edit", userModel.UserId);
-                    botMessage.ApplyDeliveredState(userModel);
-                    return null;
+                    logger.Information("Failed to delete message [{messageId}], looks like it was sent more than 48 hours ago", lastMessageId);
                 }
-                catch (Exception e)
-                {
-                    // Сообщение могло быть отправлено старой версией бота (обычный текст или
-                    // фото с подписью) и не принять rich-разметку — тогда шлём новое и убираем старое
-                    logger.Information("Failed to edit message [{messageId}] into a rich message ({error}), sending a new one", userModel.LastBotMessageId, e.Message);
-
-                    message = await SendRichMessage(userModel.TelegramId, text, keyboardMarkup);
-
-                    try
-                    {
-                        await client.DeleteMessage(chatId: userModel.TelegramId, messageId: userModel.LastBotMessageId.Value);
-                    }
-                    catch (Exception)
-                    {
-                        logger.Information("Failed to delete message [{messageId}], looks like it was sent more than 48 hours ago", userModel.LastBotMessageId);
-                    }
-                }
-
-                logger.Information("Edited [{messageId}] for [{userId}] to '{text}'", userModel.LastBotMessageId, userModel.UserId, text);
             }
 
-            botMessage.ApplyDeliveredState(userModel);
-            await RememberFileIds(text, message);
-
-            // Уведомление не владеет интерфейсом: экран остаётся тем же, его клавиатуру
-            // не гасим, а LastBotMessageId продолжает указывать на сообщение-интерфейс.
-            if (botMessage is not INotificationMessage)
-            {
-                if (userModel.LastBotMessageId is int lastBotMessageId && lastBotMessageId != message.MessageId)
-                    await ClearKeyboard(userModel.TelegramId, lastBotMessageId);
-
-                userModel.LastBotMessageId = message.MessageId;
-                userModel.NotifiedSinceLastMessage = false;
-            }
+            logger.Information("Edited [{messageId}] for [{userId}] to '{text}'", lastMessageId, userId, text);
         }
-        catch (Exception e)
-        {
-            logger.Fatal(e.ToString());
-            if (botMessage is INotificationMessage)
-                return null;
 
-            throw;
-        }
+        await RememberFileIds(text, message);
+
+        if (clearOldKeyboard && lastMessageId is int previousId && previousId != message.MessageId)
+            await ClearKeyboard(chatId, previousId);
 
         return message;
     }

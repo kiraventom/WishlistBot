@@ -1,10 +1,11 @@
+using WishlistBot.Keyboard;
+using WishlistBot.Text;
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Queries.EditWish;
 using WishlistBot.QueryParameters;
-using WishlistBot.Model;
 using WishlistBot.Model.User;
-using Microsoft.EntityFrameworkCore;
-using WishlistBot.Text;
 
 using WishlistBot.ViewModels;
 
@@ -12,44 +13,14 @@ namespace WishlistBot.BotMessages.EditWish;
 
 [ChildMessage(typeof(EditWishMessage))]
 [MessageFor(typeof(SetWishDescriptionQuery))]
-public class SetWishDescriptionMessage(ILogger logger) : ViewModelMessage<SetWishDescriptionViewModel>(logger)
+public class SetWishDescriptionMessage(ILogger logger) : CommandScreen<SetWishDescriptionViewModel>(logger)
 {
-    protected override Task<SetWishDescriptionViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task<SetWishDescriptionViewModel> ExecuteCommand(UserContext userContext, int userId, QueryParameterCollection parameters) =>
+        SetWishDescriptionScreenCommand.Execute(userContext, userId, parameters);
+
+    protected override (MessageText Text, BotKeyboard Keyboard, string AlertText) RenderView(SetWishDescriptionViewModel viewModel)
     {
-        var user = userContext.Users.Include(u => u.CurrentWish).First(u => u.UserId == userId);
-        var description = user.CurrentWish.Description;
-        user.BotState = BotState.ListenForWishDescription;
-        return Task.FromResult(new SetWishDescriptionViewModel(description));
-    }
-
-    protected override void Render(SetWishDescriptionViewModel viewModel)
-    {
-        if (viewModel.Description is null)
-        {
-            Text.Verbatim("Укажите подробное описание виша:");
-        }
-        else
-        {
-            Text.Bold("Текущее описание виша:");
-
-            if (viewModel.Description.Length < MessageText.MaxCopyTextLength)
-                Text.Verbatim(" ").CopyButton("Скопировать", viewModel.Description);
-
-            if (viewModel.Description.Length >= MessageText.MaxCopyTextLength)
-            {
-                Text.BlockBreak().Monospace(viewModel.Description);
-            }
-            else
-            {
-                Text.Quote(viewModel.Description);
-            }
-
-            // Убрать описание можно в окне виша («Удалить» у поля), здесь только правка
-            Text.BlockBreak().Verbatim("Укажите новое описание:");
-        }
-
-        Keyboard
-           .NewRow()
-           .AddButton<EditWishQuery>("Отмена");
+        var rendered = SetWishDescriptionRenderer.Render(viewModel);
+        return (rendered.Text, rendered.Keyboard, null);
     }
 }

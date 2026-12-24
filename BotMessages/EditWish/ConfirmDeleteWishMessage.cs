@@ -2,7 +2,8 @@ using Serilog;
 using WishlistBot.Queries.EditWish;
 using WishlistBot.QueryParameters;
 using WishlistBot.Model.User;
-using Microsoft.EntityFrameworkCore;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 
 namespace WishlistBot.BotMessages.EditWish;
 
@@ -10,25 +11,10 @@ namespace WishlistBot.BotMessages.EditWish;
 [MessageFor(typeof(ConfirmDeleteWishQuery))]
 public class ConfirmDeleteWishMessage(ILogger logger) : BotMessage(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        Keyboard
-           .AddButton<DeleteWishQuery>()
-           .NewRow()
-           .AddButton<EditWishQuery>("\u274c Отмена");
-
-        var user = userContext.Users.Include(u => u.CurrentWish).AsNoTracking().First(u => u.UserId == userId);
-        if (user.CurrentWish.HasVisibleClaim)
-        {
-            Text.ItalicBold("\u203c\ufe0f Будьте осторожны! Кто-то забронировал этот виш! \u203c\ufe0f").BlockBreak();
-        }
-
-        Text.Italic("Действительно удалить виш \"")
-           .Monospace(user.CurrentWish.Name)
-           .Italic("\"")
-           .ItalicBold(" навсегда")
-           .Italic("?");
-
+        (Text, Keyboard) = ConfirmDeleteWishRenderer.Render(
+            ConfirmDeleteWishScreenCommand.Execute(userContext, userId, parameters));
         return Task.CompletedTask;
     }
 }

@@ -1,10 +1,7 @@
 namespace WishlistBot.ViewModels;
 
-/// <summary>
-/// Базовый тип view model экрана — плоские данные, из которых экран рисуется без обращения
-/// к базе (этап 2 рефакторинга «экран сначала, коммит потом», образец — SwineBot).
-/// Сборка данных и отрисовка живут в разных методах экрана
-/// (<see cref="WishlistBot.BotMessages.ViewModelMessage{TViewModel}"/>): сначала сущности
-/// читаются и меняются, потом из готовой view model собираются текст и кнопки.
-/// </summary>
-public abstract record ViewModel;
+/// <summary>Значения экрана и снимок общих параметров его кнопок после команды.</summary>
+public abstract record ViewModel
+{
+    public string CommonParameters { get; init; }
+}

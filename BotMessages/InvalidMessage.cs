@@ -1,18 +1,17 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
 using WishlistBot.Model.User;
 using WishlistBot.QueryParameters;
+using WishlistBot.Renderers;
+using WishlistBot.ViewModels;
 
 namespace WishlistBot.BotMessages;
 
 public class InvalidMessage(ILogger logger) : BotMessage(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        Text.Bold("Что-то пошло не так :(")
-           .BlockBreak()
-           .Italic("Попробуйте отправить команду /start и выполнить действие ещё раз.")
-           .LineBreak().Italic("Если проблема повторится, сообщите об этом разработчику");
-
+        (Text, Keyboard) = StaticScreenRenderer.Render(StaticScreenCommand.Execute(StaticScreenKind.Invalid, parameters));
         return Task.CompletedTask;
     }
 }

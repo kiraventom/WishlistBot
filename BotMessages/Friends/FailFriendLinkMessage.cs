@@ -1,5 +1,7 @@
 using Serilog;
-using WishlistBot.Queries;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
+using WishlistBot.ViewModels;
 using WishlistBot.QueryParameters;
 using WishlistBot.Model.User;
 
@@ -7,13 +9,9 @@ namespace WishlistBot.BotMessages.Friends;
 
 public class FailFriendLinkMessage(ILogger logger) : BotMessage(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        Text.Italic("Некорректная ссылка на вишлист :(")
-           .LineBreak()
-           .Italic("Возможно, в ссылке опечатка или она неактуальна");
-
-        Keyboard.AddButton<MainMenuQuery>("В главное меню");
+        (Text, Keyboard) = StaticScreenRenderer.Render(StaticScreenCommand.Execute(StaticScreenKind.FailFriendLink, parameters));
         return Task.CompletedTask;
     }
 }

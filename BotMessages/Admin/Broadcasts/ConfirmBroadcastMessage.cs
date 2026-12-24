@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Queries.Admin.Broadcasts;
 using WishlistBot.QueryParameters;
 using WishlistBot.Model.User;
@@ -10,23 +12,9 @@ namespace WishlistBot.BotMessages.Admin.Broadcasts;
 [MessageFor(typeof(ConfirmBroadcastQuery))]
 public class ConfirmBroadcastMessage(ILogger logger) : BotMessage(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        parameters.Peek(QueryParameterType.SetBroadcastTo, out var broadcastId);
-
-        var broadcast = userContext.Broadcasts.AsNoTracking().First(b => b.BroadcastId == broadcastId);
-
-        Text.Italic("Are you sure you want to broadcast this?");
-
-        Text.Media(broadcast.MediaKey);
-
-        Text.Quote(broadcast.Text);
-
-        Keyboard
-           .AddButton<FinishBroadcastQuery>("Send")
-           .NewRow()
-           .AddButton<BroadcastQuery>("Cancel");
-
+        (Text, Keyboard) = ConfirmBroadcastRenderer.Render(ConfirmBroadcastScreenCommand.Execute(userContext, parameters));
         return Task.CompletedTask;
     }
 }

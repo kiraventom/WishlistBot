@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Queries.Friends;
 using WishlistBot.QueryParameters;
 using WishlistBot.Model.User;
@@ -10,22 +12,9 @@ namespace WishlistBot.BotMessages.Friends;
 [MessageFor(typeof(ConfirmRemoveFriendQuery))]
 public class ConfirmRemoveFriendMessage(ILogger logger) : UserBotMessage(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        Keyboard
-           .AddButton<RemoveFriendQuery>()
-           .NewRow()
-           .AddButton<FriendQuery>("\u274c Отмена");
-
-        parameters.Peek(QueryParameterType.UserId, out var friendId);
-        var friend = userContext.Users.AsNoTracking().First(u => u.UserId == friendId);
-
-        Text.Italic("Действительно удалить ")
-           .InlineMention(friend)
-           .Italic(" из друзей?")
-           .LineBreak()
-           .ItalicBold("После этого вы больше не будете видеть вишлисты друг друга, а поставленные брони снимутся.");
-
+        (Text, Keyboard) = FriendshipRenderer.Render(FriendshipScreenCommand.ConfirmRemove(userContext, parameters));
         return Task.CompletedTask;
     }
 }

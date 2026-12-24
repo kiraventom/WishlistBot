@@ -1,10 +1,11 @@
+using WishlistBot.Keyboard;
+using WishlistBot.Text;
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Queries.EditWish;
 using WishlistBot.QueryParameters;
-using WishlistBot.Text;
-using WishlistBot.Model;
 using WishlistBot.Model.User;
-using Microsoft.EntityFrameworkCore;
 
 using WishlistBot.ViewModels;
 
@@ -12,25 +13,14 @@ namespace WishlistBot.BotMessages.EditWish;
 
 [ChildMessage(typeof(EditWishMessage))]
 [MessageFor(typeof(SetWishPriceQuery))]
-public class SetWishPriceMessage(ILogger logger) : ViewModelMessage<SetWishPriceViewModel>(logger)
+public class SetWishPriceMessage(ILogger logger) : CommandScreen<SetWishPriceViewModel>(logger)
 {
-    protected override Task<SetWishPriceViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
-    {
-        var user = userContext.Users.Include(u => u.CurrentWish).First(u => u.UserId == userId);
-        foreach (var price in Price.GetValues<Price>())
-        {
-            Keyboard
-               .NewRow()
-               .AddButton<EditWishQuery>(MessageTextUtils.PriceToString(price), new QueryParameter(QueryParameterType.SetPriceTo, (int)price));
-        }
-        return Task.FromResult(new SetWishPriceViewModel(user.CurrentWish.PriceRange));
-    }
+    protected override Task<SetWishPriceViewModel> ExecuteCommand(UserContext userContext, int userId, QueryParameterCollection parameters) =>
+        SetWishPriceScreenCommand.Execute(userContext, userId, parameters);
 
-    protected override void Render(SetWishPriceViewModel viewModel)
+    protected override (MessageText Text, BotKeyboard Keyboard, string AlertText) RenderView(SetWishPriceViewModel viewModel)
     {
-        if (viewModel.PriceRange != Price.NotSet)
-            Text.Bold("Текущая цена: ").Monospace(MessageTextUtils.PriceToString(viewModel.PriceRange)).LineBreak();
-
-        Text.Verbatim("Укажите примерную цену виша:");
+        var rendered = SetWishPriceRenderer.Render(viewModel);
+        return (rendered.Text, rendered.Keyboard, null);
     }
 }

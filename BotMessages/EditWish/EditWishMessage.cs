@@ -16,22 +16,5 @@ namespace WishlistBot.BotMessages.EditWish;
 [MessageFor(typeof(EditWishQuery))]
 public class EditWishMessage(ILogger logger) : WishDraftMessage(logger)
 {
-    protected override bool TryGetEditedWishId(QueryParameterCollection parameters, out long wishId) =>
-        parameters.Peek(QueryParameterType.WishId, out wishId);
-
-    protected override void AddControls(WishDraftViewModel wishDraft)
-    {
-        if (wishDraft.IsEditing)
-        {
-            Keyboard.AddButton<ConfirmDeleteWishQuery>(new QueryParameter(QueryParameterType.WishId, wishDraft.WishId));
-            Keyboard.NewRow();
-            Keyboard.AddButton<ShowWishQuery>("Готово", QueryParameter.SaveDraft, new QueryParameter(QueryParameterType.WishId, wishDraft.WishId));
-            Keyboard.AddButton<ShowWishQuery>("Отмена");
-        }
-        else
-        {
-            Keyboard.AddButton<ShowWishQuery>("Готово", QueryParameter.SaveDraft);
-            Keyboard.AddButton<CompactListQuery>("Отмена");
-        }
-    }
+    protected override bool CanEdit => true;
 }

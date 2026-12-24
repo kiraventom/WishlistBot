@@ -1,10 +1,11 @@
-using Serilog;
-using WishlistBot.QueryParameters;
-using WishlistBot.Model;
-using WishlistBot.Model.User;
-using Microsoft.EntityFrameworkCore;
-using WishlistBot.Queries.Profile;
+using WishlistBot.Keyboard;
 using WishlistBot.Text;
+using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
+using WishlistBot.QueryParameters;
+using WishlistBot.Model.User;
+using WishlistBot.Queries.Profile;
 
 using WishlistBot.ViewModels;
 
@@ -12,36 +13,14 @@ namespace WishlistBot.BotMessages.Profile;
 
 [ChildMessage(typeof(EditProfileMessage))]
 [MessageFor(typeof(SetProfileBirthdayQuery))]
-public class SetProfileBirthdayMessage(ILogger logger) : ViewModelMessage<SetProfileBirthdayViewModel>(logger)
+public class SetProfileBirthdayMessage(ILogger logger) : CommandScreen<SetProfileBirthdayViewModel>(logger)
 {
-    protected override Task<SetProfileBirthdayViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
-    {
-        var user = userContext.Users.Include(u => u.Profile).First(u => u.UserId == userId);
-        parameters.Pop(QueryParameterType.UserId, out _);
-        user.BotState = BotState.ListenForBirthday;
-        return Task.FromResult(new SetProfileBirthdayViewModel(user.Profile.Birthday?.ToString()));
-    }
+    protected override Task<SetProfileBirthdayViewModel> ExecuteCommand(UserContext userContext, int userId, QueryParameterCollection parameters) =>
+        SetProfileBirthdayScreenCommand.Execute(userContext, userId, parameters);
 
-    protected override void Render(SetProfileBirthdayViewModel viewModel)
+    protected override (MessageText Text, BotKeyboard Keyboard, string AlertText) RenderView(SetProfileBirthdayViewModel viewModel)
     {
-        if (viewModel.BirthdayText is not { } birthdayString)
-        {
-            Text.Verbatim("Укажите дату рождения в формате ").Monospace("ДД.ММ.ГГГГ")
-                .LineBreak()
-                .Italic("Пример: 08.04.1998");
-        }
-        else
-        {
-            Text
-               .Bold("Указанная дата рождения: ").Monospace(birthdayString)
-               .Verbatim(" ").CopyButton("Скопировать", birthdayString)
-               .BlockBreak().Verbatim("Введите новое значение:");
-        }
-
-        Keyboard
-           .NewRow()
-           .AddButton<EditProfileQuery>("Отмена");
+        var rendered = SetProfileBirthdayRenderer.Render(viewModel);
+        return (rendered.Text, rendered.Keyboard, null);
     }
 }
-
-

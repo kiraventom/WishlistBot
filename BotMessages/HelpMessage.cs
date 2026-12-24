@@ -1,5 +1,7 @@
 using Serilog;
-using WishlistBot.Queries;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
+using WishlistBot.ViewModels;
 using WishlistBot.QueryParameters;
 using WishlistBot.Model.User;
 
@@ -7,15 +9,9 @@ namespace WishlistBot.BotMessages;
 
 public class HelpMessage(ILogger logger) : BotMessage(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        Keyboard
-           .AddButton<MainMenuQuery>("В главное меню");
-
-        Text.Italic("Ответы на вопросы:")
-           .BlockBreak()
-           .InlineUrl("Перейти", @"https://telegra.ph/FAQ-Wishlist-BOT-12-27");
-
+        (Text, Keyboard) = StaticScreenRenderer.Render(StaticScreenCommand.Execute(StaticScreenKind.Help, parameters));
         return Task.CompletedTask;
     }
 }

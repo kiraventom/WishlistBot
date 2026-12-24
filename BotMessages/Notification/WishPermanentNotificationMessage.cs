@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using Microsoft.EntityFrameworkCore;
 using WishlistBot.Model.User;
 using WishlistBot.Notification;
@@ -26,26 +28,10 @@ public class WishPermanentNotificationMessage : BotMessage, INotificationMessage
         _wishId = notificationModel.SubjectId.Value;
     }
 
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        var notificationSource = userContext.Users.First(u => u.UserId == _notificationSourceId);
-        var wish = userContext.Wishes.First(w => w.WishId == _wishId);
-
-        Text
-           .InlineMention(notificationSource)
-           .Italic(" сделал виш ")
-           .ItalicBold(wish.Name)
-           .Italic(" постоянным!");
-
-        Text.AddNotificationsSettingsLink();
-
-        Keyboard
-           .AddButton<ShowWishQuery>("Перейти к вишу",
-                                     new QueryParameter(QueryParameterType.UserId, notificationSource.UserId),
-                                     new QueryParameter(QueryParameterType.WishId, wish.WishId))
-           .NewRow()
-           .AddButton<MainMenuQuery>("В главное меню");
-
+        (Text, Keyboard) = WishPermanentNotificationRenderer.Render(
+            WishPermanentNotificationScreenCommand.Execute(userContext, _notificationSourceId, _wishId, userId, parameters));
         return Task.CompletedTask;
     }
 }

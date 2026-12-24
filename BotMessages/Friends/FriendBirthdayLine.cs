@@ -1,3 +1,4 @@
+using WishlistBot.ViewModels;
 using WishlistBot.Media;
 using WishlistBot.Model.User;
 using WishlistBot.Text;
@@ -30,18 +31,23 @@ public static class FriendBirthdayLine
     /// </param>
     public static void AppendRow(TableBuilder table, FriendBirthday friend, string avatarEmojiId = null)
     {
+        AppendRow(table, FriendBirthdayRow.From(friend, avatarEmojiId));
+    }
+
+    internal static void AppendRow(TableBuilder table, FriendBirthdayRow friend)
+    {
         table.Row(
             cell =>
             {
                 // Аватарка — перед именем, как миниатюра виша в списке вишей
-                cell.AvatarEmoji(avatarEmojiId, AvatarPackService.FallbackEmoji);
+                cell.AvatarEmoji(friend.AvatarEmojiId, AvatarPackService.FallbackEmoji);
 
-                if (!string.IsNullOrEmpty(avatarEmojiId))
+                if (!string.IsNullOrEmpty(friend.AvatarEmojiId))
                     cell.Verbatim(" ");
 
-                cell.InlineUrl(friend.Friend.FirstName, friend.Friend.BuildFriendLink());
+                cell.InlineUrl(friend.FirstName, friend.FriendLink);
             },
-            cell => AddBirthdayCell(cell, friend),
+            cell => AddBirthdayCell(cell, friend.NextBirthday, friend.Age),
             cell =>
             {
                 // В колонке только число; ссылка на вишлист — на самом числе
@@ -51,7 +57,7 @@ public static class FriendBirthdayLine
                     return;
                 }
 
-                cell.InlineUrl(friend.WishesCount.ToString(), friend.Friend.BuildWishlistLink());
+                cell.InlineUrl(friend.WishesCount.ToString(), friend.WishlistLink);
             });
     }
 

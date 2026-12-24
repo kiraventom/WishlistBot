@@ -48,7 +48,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
                 return;
         }
 
-        await Sender.SendOrEdit(userContext, user.UserId, new MainMenuMessage(Logger), forceNewMessage: true);
+        await ScreenDelivery.Run(Sender, userContext, user.UserId, new MainMenuMessage(Logger), forceNewMessage: true);
     }
 
     public override bool ShouldCleanup(string actionText) =>
@@ -60,18 +60,18 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
 
         if (userToAddAsFriend is null)
         {
-            await Sender.SendOrEdit(userContext, user.UserId, new FailFriendLinkMessage(Logger), forceNewMessage: true);
+            await ScreenDelivery.Run(Sender, userContext, user.UserId, new FailFriendLinkMessage(Logger), forceNewMessage: true);
             return;
         }
 
         if (userToAddAsFriend == user)
         {
-            await Sender.SendOrEdit(userContext, user.UserId, new MainMenuMessage(Logger), forceNewMessage: true);
+            await ScreenDelivery.Run(Sender, userContext, user.UserId, new MainMenuMessage(Logger), forceNewMessage: true);
             return;
         }
 
         SetQueryParams(user, new QueryParameter(QueryParameterType.UserId, userToAddAsFriend.UserId));
-        await Sender.SendOrEdit(userContext, user.UserId, new AddFriendMessage(Logger), forceNewMessage: true);
+        await ScreenDelivery.Run(Sender, userContext, user.UserId, new AddFriendMessage(Logger), forceNewMessage: true);
     }
 
     private async Task<bool> HandleWishLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters)
@@ -98,7 +98,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
             queryParameters.Add(QueryParameter.ReturnToMyClaims);
 
         SetQueryParams(user, queryParameters.ToArray());
-        await Sender.SendOrEdit(userContext, user.UserId, new ShowWishMessage(Logger));
+        await ScreenDelivery.Run(Sender, userContext, user.UserId, new ShowWishMessage(Logger));
         return true;
     }
 
@@ -112,7 +112,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
             return false;
 
         SetQueryParams(user, new QueryParameter(QueryParameterType.UserId, friend.UserId));
-        await Sender.SendOrEdit(userContext, user.UserId, new FriendMessage(Logger));
+        await ScreenDelivery.Run(Sender, userContext, user.UserId, new FriendMessage(Logger));
         return true;
     }
 
@@ -130,7 +130,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
             new QueryParameter(QueryParameterType.UserId, wishlistOwner.UserId),
             QueryParameter.ReturnToFriends);
 
-        await Sender.SendOrEdit(userContext, user.UserId, new CompactListMessage(Logger));
+        await ScreenDelivery.Run(Sender, userContext, user.UserId, new CompactListMessage(Logger));
         return true;
     }
 
@@ -149,7 +149,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
         }
 
         SetQueryParams(user, new QueryParameter(QueryParameterType.SetBroadcastTo, broadcastId));
-        await Sender.SendOrEdit(userContext, user.UserId, new BroadcastMessage(Logger));
+        await ScreenDelivery.Run(Sender, userContext, user.UserId, new BroadcastMessage(Logger));
         return true;
     }
 
@@ -168,7 +168,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
         }
 
         SetQueryParams(user, new QueryParameter(QueryParameterType.UserId, userId));
-        await Sender.SendOrEdit(userContext, user.UserId, new UserMessage(Logger));
+        await ScreenDelivery.Run(Sender, userContext, user.UserId, new UserMessage(Logger));
         return true;
     }
 
@@ -181,7 +181,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
             SetQueryParams(user, new QueryParameter(QueryParameterType.SetSettingsTo, newSettings));
         }
 
-        await Sender.SendOrEdit(userContext, user.UserId, new SettingsMessage(Logger));
+        await ScreenDelivery.Run(Sender, userContext, user.UserId, new SettingsMessage(Logger));
         return true;
     }
 
@@ -191,13 +191,13 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
     /// </summary>
     private async Task<bool> HandleCleanupSnoozeLink(UserContext userContext, UserModel user)
     {
-        await Sender.SendOrEdit(userContext, user.UserId, new WishlistCleanupMessage(Logger, snooze: true), forceNewMessage: true);
+        await ScreenDelivery.Run(Sender, userContext, user.UserId, new WishlistCleanupMessage(Logger, snooze: true), forceNewMessage: true);
         return true;
     }
 
     private async Task<bool> HandleProfileLink(UserContext userContext, UserModel user)
     {
-        await Sender.SendOrEdit(userContext, user.UserId, new EditProfileMessage(Logger));
+        await ScreenDelivery.Run(Sender, userContext, user.UserId, new EditProfileMessage(Logger));
         return true;
     }
 
