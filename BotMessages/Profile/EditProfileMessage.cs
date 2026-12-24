@@ -31,6 +31,8 @@ public class EditProfileMessage(ILogger logger) : BotMessage(logger)
                         "или просто написать какую-то чушь";
         }
 
+        Keyboard.InitCommonParameters(parameters);
+
         // Из reply-кнопок остаётся только «Назад»: всё остальное — в тексте
         Keyboard.AddButton<MainMenuQuery>("Назад");
 

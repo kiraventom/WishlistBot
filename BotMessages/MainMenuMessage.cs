@@ -35,6 +35,8 @@ public class MainMenuMessage(ILogger logger) : BotMessage(logger)
         if (parameters.Pop(QueryParameterType.SetSettingsTo, out var newSettingsNum))
             user.Settings.SetFromEnum((SettingsEnum)newSettingsNum);
 
+        Keyboard.InitCommonParameters(parameters);
+
         var wishesCount = user.Wishes.Count;
         var claimsCount = user.ClaimedWishes.Count(wish => wish.HasVisibleClaim);
         var friendsCount = user.Friends.Count;

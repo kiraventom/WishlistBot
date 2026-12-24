@@ -32,6 +32,8 @@ public abstract class ViewModelMessage<TViewModel>(ILogger logger) : UserBotMess
     {
         View = await Collect(userContext, userId, parameters);
 
+        Keyboard.InitCommonParameters(parameters);
+
         RenderScreen(View);
     }
 
