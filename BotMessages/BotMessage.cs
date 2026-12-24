@@ -1,4 +1,5 @@
 using Serilog;
+using Telegram.Bot.Types;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
@@ -17,12 +18,10 @@ public abstract class BotMessage(ILogger logger)
     private bool _isInited;
     private string _queryParams;
 
-    protected ILogger Logger { get; } = logger;
+    protected internal ILogger Logger { get; } = logger;
 
-    // Текст пересоздаётся при повторной отрисовке экрана из view model
-    // (ViewModelMessage.RenderScreen), поэтому сеттер закрыт для потомков, но есть.
     public MessageText Text { get; protected set; } = new();
-    public BotKeyboard Keyboard { get; } = new();
+    public BotKeyboard Keyboard { get; protected set; } = new();
 
     /// <summary>
     /// Короткий тост, который показывается вместо пустого ответа на нажатие кнопки
@@ -61,7 +60,7 @@ public abstract class BotMessage(ILogger logger)
     /// Это вариант про <b>свой</b> виш (окно правки и своё окно виша): человек читает
     /// про себя, поэтому «вы рады всегда».
     /// </summary>
-    protected const string PermanentWishHelp =
+    protected internal const string PermanentWishHelp =
         "Постоянный виш — подарок, которому вы рады всегда (любимое вино, хорошая книга, сертификат). " +
         "Он не бронируется — его смогут подарить несколько друзей.";
 
@@ -76,7 +75,7 @@ public abstract class BotMessage(ILogger logger)
     /// Пустое имя — не наш случай, но тогда отдаём вариант без имени, чтобы не рисовать
     /// «… всегда обрадуется».
     /// </summary>
-    protected static string PermanentWishHelpFor(string ownerName)
+    internal static string PermanentWishHelpFor(string ownerName)
     {
         const string beforeName = "Постоянный виш — подарок, которому ";
         const string afterName = " всегда обрадуется. Его можно дарить без брони.";
@@ -98,7 +97,9 @@ public abstract class BotMessage(ILogger logger)
 
     public bool ForceNewMessage { get; private set; }
 
-    public async Task Init(UserContext userContext, UserModel user)
+    public Task Init(UserContext userContext, UserModel user) => Prepare(userContext, user);
+
+    internal async Task Prepare(UserContext userContext, UserModel user)
     {
         if (_isInited)
             return;
@@ -123,13 +124,21 @@ public abstract class BotMessage(ILogger logger)
         if (parameters.Pop(QueryParameterType.ForceNewMessage))
             ForceNewMessage = true;
 
-        await InitInternal(userContext, user.UserId, parameters);
+        await BuildScreen(userContext, user.UserId, parameters);
 
-        // Кнопки в тексте сериализуются при рендере. Такие экраны делают
-        // снимок после разбора параметров, перед сборкой текста.
-        Keyboard.InitCommonParameters(parameters);
         _queryParams = parameters.ToString();
         _isInited = true;
+    }
+
+    internal void ApplyDelivery(UserModel user, Message message)
+    {
+        // null означает, что Telegram уже показывает собранный экран.
+        ApplyDeliveredState(user);
+        if (message is not null && this is not INotificationMessage)
+        {
+            user.LastBotMessageId = message.MessageId;
+            user.NotifiedSinceLastMessage = false;
+        }
     }
 
     public void ApplyDeliveredState(UserModel user)
@@ -155,28 +164,7 @@ public abstract class BotMessage(ILogger logger)
         user.AllowedQueries = string.Join(';', Keyboard.EnumerateQueries());
     }
     
-    protected void DeleteWish(UserContext userContext, UserModel user, WishModel wishToDelete)
-    {
-        // Уведомления про этот виш больше не актуальны: выбрасываем и записи-источники,
-        // и всё, что по ним уже лежит в очереди на отправку
-        var notifications = userContext.Notifications
-            .Where(n => n.SubjectId == wishToDelete.WishId)
-            .ToList();
-
-        foreach (var notification in notifications)
-        {
-            var pending = userContext.PendingNotifications
-                .Where(p => p.NotificationId == notification.NotificationId)
-                .ToList();
-
-            userContext.PendingNotifications.RemoveRange(pending);
-            userContext.Notifications.Remove(notification);
-        }
-
-        user.Wishes.Remove(wishToDelete);
-    }
-
-    protected abstract Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters);
+    protected abstract Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters);
 
     private static void FilterParameters(QueryParameterCollection parameters, IReadOnlyCollection<QueryParameterType> allowedTypes)
     {

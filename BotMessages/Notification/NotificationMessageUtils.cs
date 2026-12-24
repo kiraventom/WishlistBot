@@ -12,6 +12,8 @@ public static class NotificationMessageUtils
     /// Отбивается горизонтальной чертой — пустых строк не хватало, футер лип к тексту.
     /// </summary>
     public static MessageText AddNotificationsSettingsLink(this MessageText text) =>
-        text.Divider()
-            .InlineUrl(NotificationsSettingsText, DeepLink.BuildSettings());
+        text.AddNotificationsSettingsLink(DeepLink.BuildSettings());
+
+    internal static MessageText AddNotificationsSettingsLink(this MessageText text, string link) =>
+        text.Divider().InlineUrl(NotificationsSettingsText, link);
 }

@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Notification;
 using WishlistBot.BotMessages.Friends;
 using WishlistBot.Model.User;
@@ -13,25 +15,9 @@ namespace WishlistBot.BotMessages.Notification;
 /// </summary>
 public class BirthdayListMessage(ILogger logger, IReadOnlyList<FriendBirthday> friends) : BotMessage(logger), INotificationMessage
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        Text.Heading("Дни рождения друзей в ближайшие 30 дней");
-
-        Text.Table(table =>
-        {
-            FriendBirthdayLine.AddColumns(table);
-
-            for (var i = 0; i < friends.Count; ++i)
-                FriendBirthdayLine.AppendRow(table, friends[i]);
-        });
-
-        Text.AddNotificationsSettingsLink();
-
-        Keyboard
-            .AddButton<MyFriendsQuery>("К друзьям")
-            .NewRow()
-            .AddButton<MainMenuQuery>("В главное меню");
-
+        (Text, Keyboard) = BirthdayListRenderer.Render(BirthdayListScreenCommand.Execute(friends, parameters));
         return Task.CompletedTask;
     }
 }

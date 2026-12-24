@@ -43,7 +43,7 @@ public class WishMessagesListener(ILogger logger, BotMessageSender sender) : ILi
             ? new NewWishMessage(logger)
             : new EditWishMessage(logger);
 
-        await sender.SendOrEdit(userContext, user.UserId, wishDraftMessage, forceNewMessage: true);
+        await ScreenDelivery.Run(sender, userContext, user.UserId, wishDraftMessage, forceNewMessage: true);
         return true;
     }
 

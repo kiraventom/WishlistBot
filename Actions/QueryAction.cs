@@ -32,8 +32,8 @@ public class QueryAction<T>(ILogger logger, BotMessageSender sender, MessageFact
       // We must pass parameters through DB, because sometimes we have to send message not after query action, but after message (see WishMessagesListener)
       user.QueryParams = parameters.ToString();
 
-      var message = MessageFactory.Build(_query, userContext, queryId);
-      await Sender.SendOrEdit(userContext, user.UserId, message);
+      var message = MessageFactory.Build(_query, queryId);
+      await ScreenDelivery.Run(Sender, userContext, user.UserId, message);
 
       // Отвечаем после сборки сообщения: экран может попросить короткий тост вместо пустого
       // ответа или модальный алерт с пояснением («Что это?»)

@@ -7,7 +7,7 @@ namespace WishlistBot.BotMessages;
 [AllowedTypes(QueryParameterType.UserId)]
 public abstract class UserBotMessage(ILogger logger) : BotMessage(logger)
 {
-    protected (UserModel sender, UserModel target) GetSenderAndTarget(IQueryable<UserModel> users, int userId, QueryParameterCollection parameters)
+    protected internal static (UserModel sender, UserModel target) GetSenderAndTarget(IQueryable<UserModel> users, int userId, QueryParameterCollection parameters)
     {
         var sender = users.First(u => u.UserId == userId);
 

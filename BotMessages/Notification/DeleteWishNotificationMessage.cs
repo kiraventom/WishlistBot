@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Notification;
 using WishlistBot.Queries;
 using WishlistBot.Queries.Friends;
@@ -24,24 +26,10 @@ public class DeleteWishNotificationMessage : BotMessage, INotificationMessage
         _oldWishName = notificationModel.GetExtraString();
     }
 
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        var notificationSource = userContext.Users.First(u => u.UserId == _notificationSourceId);
-
-        Keyboard
-            .AddButton<FriendQuery>("Перейти к другу",
-                    new QueryParameter(QueryParameterType.UserId, notificationSource.UserId))
-            .NewRow()
-            .AddButton<MainMenuQuery>("В главное меню");
-
-        Text
-            .InlineMention(notificationSource)
-            .Italic(" удалил виш '")
-            .ItalicBold(_oldWishName)
-            .Italic("'!");
-
-        Text.AddNotificationsSettingsLink();
-
+        (Text, Keyboard) = DeleteWishNotificationRenderer.Render(
+            DeleteWishNotificationScreenCommand.Execute(userContext, _notificationSourceId, _oldWishName, parameters));
         return Task.CompletedTask;
     }
 }

@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Queries.Admin.Broadcasts;
 using WishlistBot.Notification;
 using WishlistBot.QueryParameters;
@@ -11,21 +13,9 @@ namespace WishlistBot.BotMessages.Admin.Broadcasts;
 [MessageFor(typeof(DeleteBroadcastQuery))]
 public class DeleteBroadcastMessage(ILogger logger) : UserBotMessage(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        Keyboard.AddButton<BroadcastsQuery>("Back to broadcasts");
-
-        parameters.Peek(QueryParameterType.SetBroadcastTo, out var broadcastId);
-
-        var broadcastToDelete = userContext.Broadcasts.First(b => b.BroadcastId == broadcastId);
-        broadcastToDelete.Deleted = true;
-
-        var recepientIds = userContext.Users.AsNoTracking().Select(c => c.UserId).ToList();
-
-        // Удаление идёт через ту же очередь, что и доставка: по строке на получателя
-        NotificationService.Instance.EnqueueBroadcastDelete(userContext, broadcastToDelete.BroadcastId, recepientIds);
-
-        Text.Italic("Broadcast deletion started");
+        (Text, Keyboard) = DeleteBroadcastRenderer.Render(DeleteBroadcastScreenCommand.Execute(userContext, parameters));
         return Task.CompletedTask;
     }
 }

@@ -31,7 +31,7 @@ public class ProfileMessagesListener(ILogger logger, BotMessageSender sender) : 
         }
 
         var editProfileMessage = new EditProfileMessage(logger);
-        await sender.SendOrEdit(userContext, user.UserId, editProfileMessage, forceNewMessage: true);
+        await ScreenDelivery.Run(sender, userContext, user.UserId, editProfileMessage, forceNewMessage: true);
         return true;
     }
 

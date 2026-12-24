@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Model.User;
 using WishlistBot.Notification;
 using WishlistBot.Queries;
@@ -14,22 +16,10 @@ namespace WishlistBot.BotMessages.Notification;
 /// </summary>
 public class WishlistFillMessage(ILogger logger, WishlistHolidayKind kind) : BotMessage(logger), INotificationMessage
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        var user = userContext.Users.AsNoTracking().First(u => u.UserId == userId);
-
-        Text.Verbatim(kind == WishlistHolidayKind.Birthday
-            ? "Уже скоро ваш день рождения! Самое время заполнить "
-            : "Уже скоро Новый Год! Самое время заполнить ");
-
-        Text
-            .InlineUrl("вишлист", DeepLink.BuildWishlist(user.SubscribeId[..20]))
-            .Verbatim("!");
-
-        Text.AddNotificationsSettingsLink();
-
-        Keyboard.AddButton<MainMenuQuery>("Главное меню");
-
+        (Text, Keyboard) = WishlistFillRenderer.Render(
+            WishlistFillScreenCommand.Execute(userContext, userId, kind, parameters));
         return Task.CompletedTask;
     }
 }

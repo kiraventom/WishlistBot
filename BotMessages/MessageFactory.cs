@@ -16,7 +16,9 @@ public class MessageFactory(ILogger logger)
 {
    private static readonly Dictionary<Type, Func<ILogger, BotMessage>> _builders = BuildBuilders();
 
-   public BotMessage Build(IQuery query, UserContext userContext, string queryId)
+   public BotMessage Build(IQuery query, UserContext userContext, string queryId) => Build(query, queryId);
+
+   public BotMessage Build(IQuery query, string queryId)
    {
       if (_builders.TryGetValue(query.GetType(), out var build))
          return build(logger);

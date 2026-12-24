@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Queries.Admin.Broadcasts;
 using WishlistBot.QueryParameters;
 using WishlistBot.Model.User;
@@ -14,20 +16,9 @@ public class FinishAddBroadcastMessage : BotMessage
         _newBroadcastModel = newBroadcastModel;
     }
 
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        userContext.Broadcasts.Add(_newBroadcastModel);
-        userContext.SaveChanges();
-
-        Logger.Information("Broadcast [{id}] '{text}' and fileId [{fileId}] is added to database", _newBroadcastModel.BroadcastId, _newBroadcastModel.Text, _newBroadcastModel.MediaKey);
-
-        Text.Bold("Broadcast created");
-
-        Keyboard
-            .AddButton<BroadcastQuery>("To broadcast", new QueryParameter(QueryParameterType.SetBroadcastTo, _newBroadcastModel.BroadcastId))
-            .NewRow()
-            .AddButton<BroadcastsQuery>("To broadcasts");
-
+        (Text, Keyboard) = FinishAddBroadcastRenderer.Render(FinishAddBroadcastScreenCommand.Execute(userContext, parameters, Logger, _newBroadcastModel));
         return Task.CompletedTask;
     }
 }

@@ -13,7 +13,7 @@ public class AdminCommand(ILogger logger, BotMessageSender sender) : Command(log
    {
       if (user.IsAdmin)
       {
-         await Sender.SendOrEdit(userContext, user.UserId, new AdminMenuMessage(Logger), forceNewMessage: true);
+         await ScreenDelivery.Run(Sender, userContext, user.UserId, new AdminMenuMessage(Logger), forceNewMessage: true);
       }
       else
       {

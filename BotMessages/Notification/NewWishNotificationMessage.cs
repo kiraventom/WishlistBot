@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Queries;
 using WishlistBot.Notification;
 using WishlistBot.QueryParameters;
@@ -24,32 +26,10 @@ public class NewWishNotificationMessage : BotMessage, INotificationMessage
         _newWishId = notificationModel.SubjectId.Value;
     }
 
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        var notificationSource = userContext.Users.Include(u => u.Wishes).First(u => u.UserId == _notificationSourceId);
-        var newWish = userContext.Wishes.First(w => w.WishId == _newWishId);
-
-        var sender = userContext.Users.Include(u => u.WishViewSettings).First(u => u.UserId == userId);
-        var wishViewSettings = sender.GetOrCreateViewerTarget<WishViewSettingsModel>(_notificationSourceId);
-
-        var pageIndex = TextListMessageUtils.GetPageIndex(notificationSource.LocateWish(wishViewSettings, newWish).Index, CompactListMessage.WishesPerPage);
-
-        Keyboard
-           .AddButton<ShowWishQuery>("Перейти к вишу",
-                                     new QueryParameter(QueryParameterType.UserId, notificationSource.UserId),
-                                     new QueryParameter(QueryParameterType.WishId, newWish.WishId),
-                                     new QueryParameter(QueryParameterType.SetListPageTo, pageIndex))
-           .NewRow()
-           .AddButton<MainMenuQuery>("В главное меню");
-
-        Text
-           .InlineMention(notificationSource)
-           .Italic(" добавил новый виш '")
-           .ItalicBold(newWish.Name)
-           .Italic("'!");
-
-        Text.AddNotificationsSettingsLink();
-
+        (Text, Keyboard) = NewWishNotificationRenderer.Render(
+            NewWishNotificationScreenCommand.Execute(userContext, _notificationSourceId, _newWishId, userId, parameters));
         return Task.CompletedTask;
     }
 }

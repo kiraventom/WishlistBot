@@ -125,7 +125,7 @@ public class TelegramController(ILogger logger, ITelegramBotClient client, BotMe
 
             var user = userContext.GetOrAddUser(sender.Id, sender.FirstName, sender.Username);
 
-            await messageSender.SendOrEdit(userContext, user.UserId, new InvalidMessage(logger), forceNewMessage: true);
+            await ScreenDelivery.Run(messageSender, userContext, user.UserId, new InvalidMessage(logger), forceNewMessage: true);
 
             userContext.SaveChanges();
             transaction.Commit();

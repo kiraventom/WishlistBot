@@ -1,4 +1,8 @@
+using WishlistBot.Keyboard;
+using WishlistBot.Text;
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Queries.EditWish;
 using WishlistBot.Queries;
 using WishlistBot.Notification;
@@ -12,48 +16,14 @@ namespace WishlistBot.BotMessages.EditWish;
 [AllowedTypes(QueryParameterType.WishId)]
 [ChildMessage(typeof(ConfirmDeleteWishMessage))]
 [MessageFor(typeof(DeleteWishQuery))]
-public class DeleteWishMessage(ILogger logger) : ViewModelMessage<DeleteWishViewModel>(logger)
+public class DeleteWishMessage(ILogger logger) : CommandScreen<DeleteWishViewModel>(logger)
 {
-    protected override async Task<DeleteWishViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task<DeleteWishViewModel> ExecuteCommand(UserContext userContext, int userId, QueryParameterCollection parameters) =>
+        new DeleteWishScreenCommand(Logger).Execute(userContext, userId, parameters);
+
+    protected override (MessageText Text, BotKeyboard Keyboard, string AlertText) RenderView(DeleteWishViewModel viewModel)
     {
-        parameters.Peek(QueryParameterType.WishId, out var wishId);
-
-        var user = userContext.Users
-            .Include(u => u.CurrentWish)
-            .Include(u => u.Wishes)
-            .First(u => u.UserId == userId);
-
-        var deletedWish = user.Wishes.FirstOrDefault(w => w.WishId == wishId);
-        var deletedWishName = deletedWish?.Name;
-        // Кому сообщить об удалении: только забронировавшему (у постоянного виша бронь скрыта)
-        var deletedWishRecipientId = deletedWish?.ClaimNotificationRecipientId;
-        if (deletedWish is null)
-        {
-            Logger.Error("Can't delete wish {id} from user {userId}, not found", wishId, user.UserId);
-            user.CurrentWish = null;
-            return new DeleteWishViewModel(Deleted: false);
-        }
-
-        DeleteWish(userContext, user, deletedWish);
-
-        user.CurrentWish = null;
-
-        var deleteWishNotification = new NotificationModel()
-        {
-            SourceId = user.UserId,
-            Type = NotificationMessageType.WishDelete,
-        };
-
-        deleteWishNotification.SetExtraString(deletedWishName);
-
-        await NotificationService.Instance.SendToClaimer(deleteWishNotification, userContext, deletedWishRecipientId);
-        return new DeleteWishViewModel(Deleted: true);
-    }
-
-    protected override void Render(DeleteWishViewModel viewModel)
-    {
-        Keyboard.AddButton<CompactListQuery>("Назад к моим вишам");
-        if (viewModel.Deleted)
-            Text.Italic("Виш удалён!");
+        var rendered = DeleteWishRenderer.Render(viewModel);
+        return (rendered.Text, rendered.Keyboard, null);
     }
 }

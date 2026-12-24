@@ -13,15 +13,5 @@ namespace WishlistBot.BotMessages.EditWish;
 [ChildMessage(typeof(CompactListMessage))]
 public class NewWishMessage(ILogger logger) : WishDraftMessage(logger)
 {
-    protected override bool TryGetEditedWishId(QueryParameterCollection parameters, out long wishId)
-    {
-        wishId = 0;
-        return false;
-    }
-
-    protected override void AddControls(WishDraftViewModel wishDraft)
-    {
-        Keyboard.AddButton<ShowWishQuery>("Готово", QueryParameter.SaveDraft);
-        Keyboard.AddButton<CompactListQuery>("Отмена");
-    }
+    protected override bool CanEdit => false;
 }

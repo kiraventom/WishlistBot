@@ -1,4 +1,6 @@
 using Serilog;
+using WishlistBot.Actions.Commands;
+using WishlistBot.Renderers;
 using WishlistBot.Notification;
 using WishlistBot.Queries;
 using WishlistBot.QueryParameters;
@@ -28,58 +30,10 @@ public class EditWishNotificationMessage : BotMessage, INotificationMessage
         _wishPropertyType = (WishPropertyType)notificationModel.GetExtraInt();
     }
 
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task BuildScreen(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        var notificationSource = userContext.Users.First(u => u.UserId == _notificationSourceId);
-        var editedWish = userContext.Wishes.First(w => w.WishId == _editedWishId);
-
-        var sender = userContext.Users
-            .Include(u => u.WishViewSettings)
-            .First(u => u.UserId == userId);
-
-        var wishViewSettings = sender.GetOrCreateViewerTarget<WishViewSettingsModel>(_notificationSourceId);
-
-        var pageIndex = TextListMessageUtils.GetPageIndex(notificationSource.LocateWish(wishViewSettings, editedWish).Index, CompactListMessage.WishesPerPage);
-
-        Keyboard
-           .AddButton<ShowWishQuery>("Перейти к вишу",
-                                     new QueryParameter(QueryParameterType.UserId, notificationSource.UserId),
-                                     new QueryParameter(QueryParameterType.WishId, editedWish.WishId),
-                                     new QueryParameter(QueryParameterType.SetListPageTo, pageIndex))
-           .NewRow()
-           .AddButton<MainMenuQuery>("В главное меню");
-
-        var changedItemsNames = new List<string>();
-
-        if (_wishPropertyType.HasFlag(WishPropertyType.Name))
-            changedItemsNames.Add("название");
-
-        if (_wishPropertyType.HasFlag(WishPropertyType.Description))
-            changedItemsNames.Add("описание");
-
-        if (_wishPropertyType.HasFlag(WishPropertyType.Media))
-            changedItemsNames.Add("фото");
-
-        if (_wishPropertyType.HasFlag(WishPropertyType.Links))
-            changedItemsNames.Add("ссылки");
-
-        var changedItemsText = changedItemsNames.Count switch
-        {
-            0 => throw new NotSupportedException($"WishPropertyType value '{_wishPropertyType}' is not supported"),
-            1 => changedItemsNames.Single(),
-            _ => string.Join(", ", changedItemsNames.SkipLast(1)) + $" и {changedItemsNames.Last()}",
-        };
-
-        Text
-           .InlineMention(notificationSource)
-           .Italic(" изменил ")
-           .ItalicBold(changedItemsText)
-           .Italic(" у виша '")
-           .ItalicBold(editedWish.Name)
-           .Italic("'!");
-
-        Text.AddNotificationsSettingsLink();
-
+        (Text, Keyboard) = EditWishNotificationRenderer.Render(
+            EditWishNotificationScreenCommand.Execute(userContext, _notificationSourceId, _editedWishId, userId, parameters, _wishPropertyType));
         return Task.CompletedTask;
     }
 }

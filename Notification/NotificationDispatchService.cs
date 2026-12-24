@@ -203,12 +203,9 @@ public sealed class NotificationDispatchService
         }
 
         var merged = new MergedNotificationsMessage(_logger, events);
-        await merged.Init(userContext, recepient);
-
-        if (merged.ItemsCount == 0)
-            return false;
-
-        return await Send(userContext, recepient, merged);
+        var delivery = await ScreenDelivery.Run(_sender, userContext, recepient.UserId, merged,
+            forceNewMessage: true, shouldDeliver: () => merged.ItemsCount != 0);
+        return delivery is not null;
     }
 
     private BotMessage BuildEventMessage(UserContext userContext, PendingNotificationModel pending)
@@ -296,7 +293,7 @@ public sealed class NotificationDispatchService
             return false;
 
         var message = new BroadcastNotificationMessage(_logger, broadcastId);
-        var sent = await _sender.SendOrEdit(userContext, recepient.UserId, message, forceNewMessage: true);
+        var sent = await ScreenDelivery.Run(_sender, userContext, recepient.UserId, message, forceNewMessage: true);
 
         if (sent is null)
             return false;
@@ -376,7 +373,7 @@ public sealed class NotificationDispatchService
 
     private async Task<bool> Send(UserContext userContext, UserModel recepient, BotMessage message)
     {
-        var sent = await _sender.SendOrEdit(userContext, recepient.UserId, message, forceNewMessage: true);
+        var sent = await ScreenDelivery.Run(_sender, userContext, recepient.UserId, message, forceNewMessage: true);
         return sent is not null;
     }
 
