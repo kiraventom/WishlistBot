@@ -7,14 +7,16 @@ using Microsoft.EntityFrameworkCore;
 using WishlistBot.Queries;
 using WishlistBot.Text;
 
+using WishlistBot.ViewModels;
+
 namespace WishlistBot.BotMessages.EditWish;
 
 [ChildMessage(typeof(EditWishMessage))]
 [AllowedTypes(QueryParameterType.ForceNewWish)]
 [MessageFor(typeof(SetWishNameQuery))]
-public class SetWishNameMessage(ILogger logger) : UserBotMessage(logger)
+public class SetWishNameMessage(ILogger logger) : ViewModelMessage<SetWishNameViewModel>(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task<SetWishNameViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
         var user = userContext.Users
             .Include(u => u.CurrentWish)
@@ -25,26 +27,37 @@ public class SetWishNameMessage(ILogger logger) : UserBotMessage(logger)
 
         // Предел вишей проверяем здесь, а не только отсутствием кнопки в меню:
         // старое сообщение с кнопкой живёт долго, и кап через него не обойти
-        if ((forceNewWish || user.CurrentWish is null) && WishLimits.IsFull(user.Wishes.Count))
+        var isNewWish = forceNewWish || user.CurrentWish is null;
+        if (isNewWish && WishLimits.IsFull(user.Wishes.Count))
+        {
+            user.BotState = BotState.Default;
+            user.CurrentWish = null;
+            return Task.FromResult(new SetWishNameViewModel(true, false, null));
+        }
+
+        if (isNewWish)
+            user.CurrentWish = null;
+
+        user.BotState = BotState.ListenForWishName;
+        return Task.FromResult(new SetWishNameViewModel(false, isNewWish, user.CurrentWish?.Name));
+    }
+
+    protected override void Render(SetWishNameViewModel viewModel)
+    {
+        if (viewModel.LimitReached)
         {
             Text
                .Bold($"В вишлисте уже {WishLimits.MaxWishes} вишей — это предел.")
                .BlockBreak()
                .Verbatim("Удалите что-нибудь, чтобы добавить новое.");
 
-            user.BotState = BotState.Default;
-            user.CurrentWish = null;
-
             Keyboard.AddButton<CompactListQuery>("К вишам");
 
-            return Task.CompletedTask;
+            return;
         }
 
-        if (forceNewWish || user.CurrentWish is null)
+        if (viewModel.IsNewWish)
         {
-            if (user.CurrentWish is not null)
-                user.CurrentWish = null;
-
             Text.Verbatim("Укажите краткое название виша:");
             Keyboard.AddButton<CompactListQuery>("Отмена");
         }
@@ -52,18 +65,14 @@ public class SetWishNameMessage(ILogger logger) : UserBotMessage(logger)
         {
             Text
                .Bold("Текущее название виша: ")
-               .Monospace(user.CurrentWish.Name);
+               .Monospace(viewModel.CurrentName);
 
-            if (user.CurrentWish.Name.Length < MessageText.MaxCopyTextLength)
-                Text.Verbatim(" ").CopyButton("Скопировать", user.CurrentWish.Name);
+            if (viewModel.CurrentName.Length < MessageText.MaxCopyTextLength)
+                Text.Verbatim(" ").CopyButton("Скопировать", viewModel.CurrentName);
 
             Text.BlockBreak().Verbatim("Укажите новое название виша:");
 
             Keyboard.NewRow().AddButton<EditWishQuery>("Отмена");
         }
-
-        user.BotState = BotState.ListenForWishName;
-
-        return Task.CompletedTask;
     }
 }

@@ -71,19 +71,20 @@ public static class TextListMessageUtils
         int itemsPerPage = ItemsPerPage)
         where TListQuery : IQuery, new() where TParentQuery : IQuery, new()
     {
-        buttonCaption = buttonCaption is null ? string.Empty : $"{buttonCaption} ";
+        var page = ResolvePage(parameters, totalCount, listPosition, itemsPerPage);
+        AddListControls<TListQuery, TParentQuery>(keyboard, page, totalCount, buttonCaption);
+        return page;
+    }
 
-        keyboard.NewRow();
-
+    internal static ListPage ResolvePage(
+        QueryParameterCollection parameters, int totalCount, IListPage listPosition, int itemsPerPage)
+    {
         var pageIndex = listPosition.Page;
         if (parameters.Pop(QueryParameterType.SetListPageTo, out var pageIndexValue))
             pageIndex = (int)pageIndexValue;
 
         if (totalCount == 0)
-        {
-            keyboard.AddButton<TParentQuery>("Назад");
             return new ListPage(0, 0, 0);
-        }
 
         var pagesCount = GetPagesCount(totalCount, itemsPerPage);
 
@@ -96,6 +97,17 @@ public static class TextListMessageUtils
         var firstIndex = pageIndex * itemsPerPage;
         var count = Math.Min(itemsPerPage, totalCount - firstIndex);
 
+        return new ListPage(pageIndex, firstIndex, count);
+    }
+
+    internal static void AddListControls<TListQuery, TParentQuery>(
+        BotKeyboard keyboard, ListPage page, int totalCount, string buttonCaption)
+        where TListQuery : IQuery, new() where TParentQuery : IQuery, new()
+    {
+        buttonCaption = buttonCaption is null ? string.Empty : $"{buttonCaption} ";
+        keyboard.NewRow();
+
+        var pageIndex = page.PageIndex;
         var prevPageIndex = pageIndex - 1;
         var nextPageIndex = pageIndex + 1;
 
@@ -104,9 +116,7 @@ public static class TextListMessageUtils
 
         keyboard.AddButton<TParentQuery>("Назад");
 
-        if (pageIndex < pagesCount - 1)
+        if (page.LastIndex + 1 < totalCount)
             keyboard.AddButton<TListQuery>($"{buttonCaption}{nextPageIndex + 1} \u27a1\ufe0f", new QueryParameter(QueryParameterType.SetListPageTo, nextPageIndex));
-
-        return new ListPage(pageIndex, firstIndex, count);
     }
 }

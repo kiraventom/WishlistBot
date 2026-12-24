@@ -6,17 +6,27 @@ using WishlistBot.Model.User;
 using Microsoft.EntityFrameworkCore;
 using WishlistBot.Text;
 
+using WishlistBot.ViewModels;
+
 namespace WishlistBot.BotMessages.EditWish;
 
 [ChildMessage(typeof(EditWishMessage))]
 [MessageFor(typeof(SetWishLinksQuery))]
-public class SetWishLinksMessage(ILogger logger) : BotMessage(logger)
+public class SetWishLinksMessage(ILogger logger) : ViewModelMessage<SetWishLinksViewModel>(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task<SetWishLinksViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
         var user = userContext.Users.Include(u => u.CurrentWish).ThenInclude(w => w.Links).First(u => u.UserId == userId);
+        var links = user.CurrentWish.Links.Select(link => link.Url).ToArray();
+        user.BotState = BotState.ListenForWishLinks;
+        return Task.FromResult(new SetWishLinksViewModel(links));
+    }
 
-        if (user.CurrentWish.Links.Count == 0)
+    protected override void Render(SetWishLinksViewModel viewModel)
+    {
+        var links = viewModel.Links;
+
+        if (links.Count == 0)
         {
             Text.Verbatim("Пришлите ссылки одним сообщением:")
                .BlockBreak().Italic("(Некорректные ссылки будут проигнорированы)");
@@ -25,19 +35,18 @@ public class SetWishLinksMessage(ILogger logger) : BotMessage(logger)
         {
             Text.Bold("Текущие ссылки:");
 
-            var links = user.CurrentWish.Links;
-            var linksJoined = string.Join("\n", links.Select(l => l.Url));
+            var linksJoined = string.Join("\n", links);
 
             // Длинный список идёт моноширинным (monospace сохраняет ссылку как есть),
             // короткий — обычным текстом, рядом с ним кнопка «Скопировать»
             if (linksJoined.Length >= MessageText.MaxCopyTextLength)
             {
-                Text.Bullets(links.Count, (line, index) => line.Monospace(links[index].Url));
+                Text.Bullets(links.Count, (line, index) => line.Monospace(links[index]));
             }
             else
             {
                 Text.Verbatim(" ").CopyButton("Скопировать", linksJoined);
-                Text.Bullets(links.Count, (line, index) => line.Verbatim(links[index].Url));
+                Text.Bullets(links.Count, (line, index) => line.Verbatim(links[index]));
             }
 
             // Убрать ссылки можно в окне виша («Удалить» у поля), здесь только правка
@@ -47,9 +56,5 @@ public class SetWishLinksMessage(ILogger logger) : BotMessage(logger)
         Keyboard
            .NewRow()
            .AddButton<EditWishQuery>("Отмена");
-
-        user.BotState = BotState.ListenForWishLinks;
-
-        return Task.CompletedTask;
     }
 }

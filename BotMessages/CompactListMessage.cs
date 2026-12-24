@@ -9,12 +9,14 @@ using WishlistBot.Model;
 using WishlistBot.Model.User;
 using Microsoft.EntityFrameworkCore;
 
+using WishlistBot.ViewModels;
+
 namespace WishlistBot.BotMessages;
 
 [AllowedListPositions(ListPosition.Friend)]
 [AllowedTypes(QueryParameterType.ReturnToFriends, QueryParameterType.SetListPageTo, QueryParameterType.ChangeWishSortOrder, QueryParameterType.ChangeWishSortProperty, QueryParameterType.WishFilterToggleUnclaimed)]
 [MessageFor(typeof(CompactListQuery))]
-public class CompactListMessage(ILogger logger) : UserBotMessage(logger)
+public class CompactListMessage(ILogger logger) : ViewModelMessage<CompactListViewModel>(logger)
 {
     /// <summary>Виши в таблице крупнее, чем строки остальных списков: 10 на страницу.</summary>
     public const int WishesPerPage = TextListMessageUtils.TableRowsPerPage;
@@ -24,7 +26,7 @@ public class CompactListMessage(ILogger logger) : UserBotMessage(logger)
     private const string DescendingTriangle = "\U0001F53B";
     private const string PlusEmoji = "\u2795";
 
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task<CompactListViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
         var users = userContext.Users
             .Include(u => u.CurrentWish)
@@ -53,12 +55,61 @@ public class CompactListMessage(ILogger logger) : UserBotMessage(logger)
 
         var totalCount = targetUser.Wishes.Count;
 
+        var returnToFriends = parameters.Peek(QueryParameterType.ReturnToFriends);
+        if (totalCount == 0)
+            return Task.FromResult(new CompactListViewModel(isReadOnly, returnToFriends, null, 0, 0,
+                default, false, false, default, false, []));
+
+        // Фильтр «Все / Без брони» имеет смысл только когда в списке есть и забронированные,
+        // и незабронированные: если все забронированы или ни один — он ничего не меняет
+        var bookedCount = targetUser.Wishes.Count(wish => wish.HasVisibleClaim);
+        var showFilter = isReadOnly && bookedCount > 0 && bookedCount < totalCount;
+
+        // Недоступный фильтр не должен оставлять список отфильтрованным: иначе выйдет
+        // пустой экран без кнопки, чтобы вернуться к полному списку
+        if (!showFilter)
+            wishViewSettings.OnlyUnclaimed = false;
+
+        var sortedWishes = targetUser.GetSortedWishes(wishViewSettings).ToList();
+
+        if (!isReadOnly)
+            sender.CurrentWish = null;
+
+        var page = TextListMessageUtils.ResolvePage(parameters, sortedWishes.Count, wishViewSettings, WishesPerPage);
+        var wishesOnPage = sortedWishes.GetRange(page.FirstIndex, page.Count);
+        var emojiIds = MediaStorage.GetEmojiIds(wishesOnPage.Select(wish => wish.MediaKey));
+        var rows = new List<CompactWishRow>(page.Count);
+
+        foreach (var wish in wishesOnPage)
+        {
+            CompactListMention claimer = null;
+            if (isReadOnly && wish.HasVisibleClaim)
+            {
+                userContext.Entry(wish).Reference(w => w.Claimer).Load();
+                claimer = new CompactListMention("БРОНЬ", wish.Claimer.Tag, wish.Claimer.TelegramId);
+            }
+
+            rows.Add(new CompactWishRow(wish.Name, wish.BuildLink(targetUser.SubscribeId), wish.PriceRange,
+                wish.IsPermanent, !string.IsNullOrEmpty(wish.Description), wish.Links.FirstOrDefault()?.Url,
+                wish.MediaKey is not null,
+                wish.MediaKey is null ? null : emojiIds.GetValueOrDefault(wish.MediaKey), claimer));
+        }
+
+        var owner = isReadOnly ? new CompactListMention(targetUser.FirstName, targetUser.Tag, targetUser.TelegramId) : null;
+        return Task.FromResult(new CompactListViewModel(isReadOnly, returnToFriends, owner, totalCount, sortedWishes.Count,
+            page, showFilter, wishViewSettings.OnlyUnclaimed, wishViewSettings.SortProperty, wishViewSettings.Descending, rows));
+    }
+
+    protected override void Render(CompactListViewModel viewModel)
+    {
+        var totalCount = viewModel.TotalCount;
+        var isReadOnly = viewModel.IsReadOnly;
         if (totalCount == 0)
         {
             Text.Bold("Вишлист пуст :(");
             if (isReadOnly)
             {
-                if (parameters.Peek(QueryParameterType.ReturnToFriends))
+                if (viewModel.ReturnToFriends)
                     Keyboard.AddButton<MyFriendsQuery>("Назад");
                 else
                     Keyboard.AddButton<FriendQuery>("Назад");
@@ -73,57 +124,32 @@ public class CompactListMessage(ILogger logger) : UserBotMessage(logger)
                 Keyboard.NewRow().AddButton<MainMenuQuery>("Назад");
             }
 
-            return Task.CompletedTask;
+            return;
         }
 
-        // Фильтр «Все / Без брони» имеет смысл только когда в списке есть и забронированные,
-        // и незабронированные: если все забронированы или ни один — он ничего не меняет
-        var bookedCount = targetUser.Wishes.Count(wish => wish.HasVisibleClaim);
-        var showFilter = isReadOnly && bookedCount > 0 && bookedCount < totalCount;
-
-        // Недоступный фильтр не должен оставлять список отфильтрованным: иначе выйдет
-        // пустой экран без кнопки, чтобы вернуться к полному списку
-        if (!showFilter)
-            wishViewSettings.OnlyUnclaimed = false;
-
-        var sortedWishes = targetUser.GetSortedWishes(wishViewSettings).ToList();
-
         if (isReadOnly)
-            Text.Heading(text => text.Verbatim("Виши ").InlineMention(targetUser));
+            Text.Heading(text => AddMention(text.Verbatim("Виши "), viewModel.Owner));
         else
             Text.Heading("Ваши виши");
 
-        // «Добавить виш» — над рядом листания, чтобы не искать её под «Назад».
-        // На пределе вишей кнопки нет: каждая картинка виша — ещё и стикер в наборе
-        // кастомных эмодзи, а у набора лимит 200 (см. WishLimits).
         if (!isReadOnly)
         {
-            sender.CurrentWish = null;
             Keyboard.NewRow();
-
             if (!WishLimits.IsFull(totalCount))
                 Keyboard.AddButton<SetWishNameQuery>($"{PlusEmoji} Добавить виш", QueryParameter.ForceNewWish);
         }
 
-        // Куда ведёт «Назад»: свой список — в главное меню, чужой — в профиль друга,
-        // а если пришли из списка друзей — обратно в список
-        ListPage page;
-
         if (!isReadOnly)
-            page = TextListMessageUtils.AddListControls<CompactListQuery, MainMenuQuery>(
-                Keyboard, parameters, sortedWishes.Count, wishViewSettings, buttonCaption: "Страница", WishesPerPage);
-        else if (parameters.Peek(QueryParameterType.ReturnToFriends))
-            page = TextListMessageUtils.AddListControls<CompactListQuery, MyFriendsQuery>(
-                Keyboard, parameters, sortedWishes.Count, wishViewSettings, buttonCaption: "Страница", WishesPerPage);
+            TextListMessageUtils.AddListControls<CompactListQuery, MainMenuQuery>(
+                Keyboard, viewModel.Page, viewModel.FilteredCount, "Страница");
+        else if (viewModel.ReturnToFriends)
+            TextListMessageUtils.AddListControls<CompactListQuery, MyFriendsQuery>(
+                Keyboard, viewModel.Page, viewModel.FilteredCount, "Страница");
         else
-            page = TextListMessageUtils.AddListControls<CompactListQuery, FriendQuery>(
-                Keyboard, parameters, sortedWishes.Count, wishViewSettings, buttonCaption: "Страница", WishesPerPage);
+            TextListMessageUtils.AddListControls<CompactListQuery, FriendQuery>(
+                Keyboard, viewModel.Page, viewModel.FilteredCount, "Страница");
 
-        // Сортировка одного виша ничего не решает — прячем строку вместе с кнопками
-        AddWishTable(userContext, sortedWishes, targetUser.SubscribeId, isReadOnly, showFilter,
-            showSort: totalCount > 1, wishViewSettings, page);
-
-        return Task.CompletedTask;
+        AddWishTable(viewModel);
     }
 
     /// <summary>
@@ -134,28 +160,17 @@ public class CompactListMessage(ILogger logger) : UserBotMessage(logger)
     /// скрыта, когда виш всего один, фильтр — когда в списке нет смеси забронированных
     /// и незабронированных: там кнопки ничего не меняют.
     /// </summary>
-    private void AddWishTable(
-        UserContext userContext,
-        IReadOnlyList<WishModel> sortedWishes,
-        string subscribeId,
-        bool isReadOnly,
-        bool showFilter,
-        bool showSort,
-        WishViewSettingsModel viewSettings,
-        ListPage page)
+    private void AddWishTable(CompactListViewModel viewModel)
     {
-        var wishesOnPage = Enumerable.Range(page.FirstIndex, page.Count)
-            .Select(index => sortedWishes[index])
-            .ToList();
+        var page = viewModel.Page;
+        var showPrice = viewModel.Rows.Any(wish => wish.PriceRange != Price.NotSet);
 
-        var showPrice = wishesOnPage.Any(wish => wish.PriceRange != Price.NotSet);
-
-        var filterData = showFilter
+        var filterData = viewModel.ShowFilter
             ? Keyboard.AddTextButton<CompactListQuery>(parameters: QueryParameter.WishFilterToggleUnclaimed)
             : null;
 
-        if (showSort)
-            AddSortLine(viewSettings);
+        if (viewModel.TotalCount > 1)
+            AddSortLine(viewModel.SortProperty, viewModel.Descending);
 
         Text.Table(table =>
         {
@@ -166,7 +181,7 @@ public class CompactListMessage(ILogger logger) : UserBotMessage(logger)
                     cell.Verbatim("Виш ");
 
                     if (filterData is not null)
-                        cell.Button(viewSettings.OnlyUnclaimed ? "Без брони" : "Все", filterData);
+                        cell.Button(viewModel.OnlyUnclaimed ? "Без брони" : "Все", filterData);
                 },
             };
 
@@ -185,19 +200,11 @@ public class CompactListMessage(ILogger logger) : UserBotMessage(logger)
             if (page.PageIndex > 0)
                 AddRemainingRow(table, page.FirstIndex, showPrice);
 
-            // Миниатюры одним запросом на всю страницу: в ячейке рисуется стикер-эмодзи
-            var emojiIds = MediaStorage.GetEmojiIds(wishesOnPage.Select(wish => wish.MediaKey));
-
-            foreach (var wish in wishesOnPage)
+            foreach (var wish in viewModel.Rows)
             {
-                var isBooked = wish.HasVisibleClaim && isReadOnly;
-
                 table.Row(cells =>
                 {
-                    // У виша без фото ключа нет — и словарь про null-ключ спрашивать нельзя
-                    var emojiId = wish.MediaKey is null ? null : emojiIds.GetValueOrDefault(wish.MediaKey);
-
-                    cells.Add(cell => AddWishName(cell, userContext, wish, subscribeId, isBooked, emojiId));
+                    cells.Add(cell => AddWishName(cell, wish));
 
                     if (showPrice)
                         cells.Add(cell => cell.Verbatim(MessageTextUtils.PriceToShortString(wish.PriceRange)));
@@ -205,7 +212,7 @@ public class CompactListMessage(ILogger logger) : UserBotMessage(logger)
             }
 
             // Дальше есть ещё виши — строка-многоточие с числом оставшихся
-            var remaining = sortedWishes.Count - (page.FirstIndex + page.Count);
+            var remaining = viewModel.FilteredCount - (page.FirstIndex + page.Count);
             if (remaining > 0)
                 AddRemainingRow(table, remaining, showPrice);
         });
@@ -215,16 +222,16 @@ public class CompactListMessage(ILogger logger) : UserBotMessage(logger)
     /// Строка «Сортировка: [свойство] [направление]» — кнопки переключают режим.
     /// Обе кнопки живут в тексте, поэтому регистрируются через <c>AddTextButton</c>.
     /// </summary>
-    private void AddSortLine(WishViewSettingsModel viewSettings)
+    private void AddSortLine(SortProperty sortProperty, bool descending)
     {
-        var sortByDate = viewSettings.SortProperty == SortProperty.Default;
+        var sortByDate = sortProperty == SortProperty.Default;
 
         var switchSortData = Keyboard.AddTextButton<CompactListQuery>(parameters: QueryParameter.ChangeWishSortProperty);
         var directionData = Keyboard.AddTextButton<CompactListQuery>(parameters: QueryParameter.ChangeWishSortOrder);
 
         var sortPropertyCaption = sortByDate ? "По дате" : "По цене";
 
-        var sortOrderCaption = (sortByDate, viewSettings.Descending) switch
+        var sortOrderCaption = (sortByDate, descending) switch
         {
             (true, false) => "От старых к новым",
             (true, true) => "От новых к старым",
@@ -254,41 +261,35 @@ public class CompactListMessage(ILogger logger) : UserBotMessage(logger)
     /// Название ссылкой. У забронированного виша над названием идёт слово БРОНЬ
     /// (ссылка на забронировавшего), а само название зачёркнуто.
     /// </summary>
-    private static void AddWishName(MessageText text, UserContext userContext, WishModel wish, string subscribeId, bool isBooked, string emojiId)
+    private static void AddWishName(MessageText text, CompactWishRow wish)
     {
-        if (isBooked)
-        {
-            userContext.Entry(wish).Reference(w => w.Claimer).Load();
+        if (wish.Claimer is not null)
+            AddMention(text.Verbatim("\U0001f512 "), wish.Claimer).CellLineBreak();
 
-            // Метку ведём через InlineMention(UserModel): он берёт ссылку по тегу, а по
-            // id — только как запасной вариант. Ссылка tg://user.id разворачивается
-            // в упоминание не для всякого пользователя (аккаунт удалён, давно не заходил),
-            // и тогда Telegram молча оставляет голый текст: в одной таблице часть меток
-            // оказывалась ссылками, а часть — нет. Тег так не отваливается.
-            text.Verbatim("\U0001f512 ").InlineMention(wish.Claimer, "БРОНЬ").CellLineBreak();
-        }
-
-        // Миниатюра — перед названием: так картинки выстраиваются столбцом и название
-        // не съезжает вправо от строки к строке
-        if (wish.MediaKey is not null)
-            text.MediaEmoji(emojiId).Verbatim(" ");
+        // Миниатюра перед названием выравнивает картинки в таблице.
+        if (wish.HasMedia)
+            text.MediaEmoji(wish.EmojiId).Verbatim(" ");
 
         text.InlineUrl(name =>
         {
-            if (isBooked)
+            if (wish.Claimer is not null)
                 name.Strikethrough(wish.Name);
             else
                 name.Verbatim(wish.Name);
-        }, wish.BuildLink(subscribeId));
+        }, wish.DeepLink);
 
-        // Постоянный виш помечаем звёздочкой — первой среди хвостовых значков
         if (wish.IsPermanent)
             text.Verbatim(" \u2b50");
 
-        if (!string.IsNullOrEmpty(wish.Description))
-            text.Verbatim(" \U0001f4ac"); // speech bubble
+        if (wish.HasDescription)
+            text.Verbatim(" \U0001f4ac");
 
-        if (wish.Links.Any())
-            text.Verbatim(" ").InlineUrl("\U0001f310", wish.Links.First().Url); // globe
+        if (wish.FirstLink is not null)
+            text.Verbatim(" ").InlineUrl("\U0001f310", wish.FirstLink);
     }
+
+    private static MessageText AddMention(MessageText text, CompactListMention mention) =>
+        string.IsNullOrEmpty(mention.Tag)
+            ? text.InlineMention(mention.Name, mention.TelegramId)
+            : text.InlineMention(mention.Name, mention.Tag);
 }

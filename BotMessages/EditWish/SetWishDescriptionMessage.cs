@@ -6,17 +6,25 @@ using WishlistBot.Model.User;
 using Microsoft.EntityFrameworkCore;
 using WishlistBot.Text;
 
+using WishlistBot.ViewModels;
+
 namespace WishlistBot.BotMessages.EditWish;
 
 [ChildMessage(typeof(EditWishMessage))]
 [MessageFor(typeof(SetWishDescriptionQuery))]
-public class SetWishDescriptionMessage(ILogger logger) : BotMessage(logger)
+public class SetWishDescriptionMessage(ILogger logger) : ViewModelMessage<SetWishDescriptionViewModel>(logger)
 {
-    protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
+    protected override Task<SetWishDescriptionViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
         var user = userContext.Users.Include(u => u.CurrentWish).First(u => u.UserId == userId);
+        var description = user.CurrentWish.Description;
+        user.BotState = BotState.ListenForWishDescription;
+        return Task.FromResult(new SetWishDescriptionViewModel(description));
+    }
 
-        if (user.CurrentWish.Description is null)
+    protected override void Render(SetWishDescriptionViewModel viewModel)
+    {
+        if (viewModel.Description is null)
         {
             Text.Verbatim("Укажите подробное описание виша:");
         }
@@ -24,16 +32,16 @@ public class SetWishDescriptionMessage(ILogger logger) : BotMessage(logger)
         {
             Text.Bold("Текущее описание виша:");
 
-            if (user.CurrentWish.Description.Length < MessageText.MaxCopyTextLength)
-                Text.Verbatim(" ").CopyButton("Скопировать", user.CurrentWish.Description);
+            if (viewModel.Description.Length < MessageText.MaxCopyTextLength)
+                Text.Verbatim(" ").CopyButton("Скопировать", viewModel.Description);
 
-            if (user.CurrentWish.Description.Length >= MessageText.MaxCopyTextLength)
+            if (viewModel.Description.Length >= MessageText.MaxCopyTextLength)
             {
-                Text.BlockBreak().Monospace(user.CurrentWish.Description);
+                Text.BlockBreak().Monospace(viewModel.Description);
             }
             else
             {
-                Text.Quote(user.CurrentWish.Description);
+                Text.Quote(viewModel.Description);
             }
 
             // Убрать описание можно в окне виша («Удалить» у поля), здесь только правка
@@ -43,9 +51,5 @@ public class SetWishDescriptionMessage(ILogger logger) : BotMessage(logger)
         Keyboard
            .NewRow()
            .AddButton<EditWishQuery>("Отмена");
-
-        user.BotState = BotState.ListenForWishDescription;
-
-        return Task.CompletedTask;
     }
 }
