@@ -13,7 +13,7 @@ namespace WishlistBot.Model.User;
 /// поэтому менять сами токены можно только с обратной совместимостью:
 /// старые ссылки должны продолжать открываться.
 /// </summary>
-public sealed class DeepLink(Config config)
+public class DeepLink(Config config)
 {
     /// <summary>Что открывает ссылка.</summary>
     public enum Kind

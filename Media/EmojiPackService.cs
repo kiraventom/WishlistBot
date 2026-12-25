@@ -615,5 +615,5 @@ public class EmojiPackService(
             key, reason, stored.ThumbAttempts);
     }
 
-    private sealed record WishOwner(int UserId, long TelegramId, string FirstName);
+    private record WishOwner(int UserId, long TelegramId, string FirstName);
 }

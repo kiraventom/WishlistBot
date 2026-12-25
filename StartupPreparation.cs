@@ -5,7 +5,7 @@ using WishlistBot.Model.User;
 
 namespace WishlistBot;
 
-public sealed class StartupPreparation(
+public class StartupPreparation(
     UserContext users, MediaStorageContext media, ILogger<StartupPreparation> logger)
 {
     public async Task RunAsync(CancellationToken cancellationToken = default)

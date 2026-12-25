@@ -4,7 +4,7 @@ using WishlistBot.Model.User;
 namespace WishlistBot.Notification;
 
 /// <summary>Кому напоминать заполнить вишлист и по какому поводу.</summary>
-public sealed record WishlistFillReminder(int UserId, WishlistHoliday Holiday);
+public record WishlistFillReminder(int UserId, WishlistHoliday Holiday);
 
 /// <summary>
 /// Собирает напоминания заполнить вишлист: у кого ближайший праздник попал в окно

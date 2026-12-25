@@ -15,7 +15,7 @@ using WishlistBot.Queries.Notification;
 
 namespace WishlistBot;
 
-public sealed class RouteCatalog
+public class RouteCatalog
 {
     public FrozenDictionary<string, Type> Actions { get; }
     public FrozenDictionary<Type, Type> Messages { get; }
@@ -76,31 +76,5 @@ public sealed class RouteCatalog
         _queries = builders.ToFrozenDictionary(StringComparer.Ordinal);
         Actions = actions.ToFrozenDictionary(StringComparer.Ordinal);
         Messages = messages.ToFrozenDictionary();
-    }
-}
-
-public static class RouteRegistration
-{
-    public static IServiceCollection AddRoutes(this IServiceCollection services, bool runWorkers = true)
-    {
-        var routes = new RouteCatalog();
-        services.AddSingleton(routes);
-        services.AddSingleton<DeepLink>();
-        services.AddScoped<ActionFactory>();
-        services.AddScoped<MessageFactory>();
-        foreach (var action in routes.Actions.Values)
-            services.AddTransient(action);
-        foreach (var screen in routes.Screens)
-            services.AddTransient(screen);
-
-        services.AddTransient<IListener, AdminMessagesListener>();
-        services.AddTransient<IListener, WishMessagesListener>();
-        services.AddTransient<IListener, ProfileMessagesListener>();
-        services.AddScoped<KeyboardCleanup>();
-        services.AddSingleton<KeyboardCleanupQueue>();
-        if (runWorkers)
-            services.AddHostedService<KeyboardCleaner>();
-
-        return services;
     }
 }

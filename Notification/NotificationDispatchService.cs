@@ -18,7 +18,7 @@ namespace WishlistBot.Notification;
 /// Накопившиеся за время активности события друзей уходят одним сводным сообщением
 /// (<see cref="MergedNotificationsMessage"/>), фоновые рассылки — каждая своим.
 /// </summary>
-public sealed class NotificationDispatchService(
+public class NotificationDispatchService(
     IDbContextFactory<UserContext> contexts,
     IServiceScopeFactory scopes,
     TimeProvider clock,

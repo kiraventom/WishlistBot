@@ -7,7 +7,7 @@ using WishlistBot.Model.User;
 
 namespace WishlistBot.Notification;
 
-internal sealed class NotificationDelivery(
+internal class NotificationDelivery(
     UserContext db,
     IScreenSender sender,
     MessageFactory factory,

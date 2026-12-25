@@ -11,7 +11,7 @@ namespace WishlistBot.Notification;
 /// и ждёт, пока получатель освободится — рассылкой занимается
 /// <see cref="NotificationDispatchService"/>.
 /// </summary>
-public sealed class NotificationService(TimeProvider clock)
+public class NotificationService(TimeProvider clock)
 {
     public Task SendToFriends(NotificationModel notification, UserContext userContext)
     {

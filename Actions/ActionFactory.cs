@@ -4,7 +4,7 @@ using WishlistBot.Queries;
 
 namespace WishlistBot.Actions;
 
-public sealed class ActionFactory(IServiceProvider services, RouteCatalog catalog)
+public class ActionFactory(IServiceProvider services, RouteCatalog catalog)
 {
     public IEnumerable<string> Names => catalog.Actions.Keys;
 

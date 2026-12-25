@@ -7,7 +7,7 @@ using WishlistBot.Model.User;
 namespace WishlistBot.Notification;
 
 /// <summary>Ставит в очередь дайджесты дней рождения и напоминания о вишлисте.</summary>
-public sealed class BackgroundNotificationService(
+public class BackgroundNotificationService(
     IServiceScopeFactory scopes,
     TimeProvider clock,
     ILogger<BackgroundNotificationService> logger) : BackgroundService

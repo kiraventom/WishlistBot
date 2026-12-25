@@ -23,7 +23,7 @@ public class MergedNotificationsMessage(ILogger logger, DeepLink links, IReadOnl
     private readonly List<MergedItem> _items = [];
 
     /// <summary>Один пункт сводки: что показать и куда вести.</summary>
-    private sealed record MergedItem(
+    private record MergedItem(
         NotificationMessageType Type,
         UserModel Source,
         WishModel Wish,

@@ -13,24 +13,6 @@ using WishlistBot.Text;
 
 namespace WishlistBot;
 
-public interface IScreenSender
-{
-    Task<Message> SendOrEdit(UserContext userContext, int userId, BotMessage botMessage,
-        bool forceNewMessage = false, CancellationToken cancellationToken = default);
-}
-
-public interface ICallbackAnswerer
-{
-    Task AnswerCallbackQuery(string callbackQueryId, string text, bool showAlert = false,
-        CancellationToken cancellationToken = default);
-}
-
-public interface IKeyboardEditor
-{
-    Task ClearKeyboard(long chatId, long telegramMessageId, bool suppressLog = false,
-        CancellationToken cancellationToken = default);
-}
-
 /// <summary>
 /// Отправка экранов бота: решает, править ли текущее сообщение пользователя или слать
 /// новое, хранит <see cref="UserModel.LastBotMessageId"/>, убирает клавиатуру со старого
@@ -320,5 +302,5 @@ public class BotMessageSender(ILogger<BotMessageSender> logger, ITelegramBotClie
     public Task AnswerCallbackQuery(string callbackQueryId, string text, bool showAlert = false, CancellationToken cancellationToken = default) =>
         client.AnswerCallbackQuery(callbackQueryId, text, showAlert: showAlert, cancellationToken: cancellationToken);
 
-    private sealed record PreparedMedia(string Key, PreparedPhoto Photo);
+    private record PreparedMedia(string Key, PreparedPhoto Photo);
 }

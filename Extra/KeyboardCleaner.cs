@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -8,57 +6,7 @@ using WishlistBot.Model.User;
 
 namespace WishlistBot.Extra;
 
-internal readonly record struct KeyboardJob(int UserId, long ChatId, int StartId);
-
-/// <summary>Заявка принадлежит транзакции обновления до её успешного завершения.</summary>
-public sealed class KeyboardCleanup(KeyboardCleanupQueue queue)
-{
-    private KeyboardJob? _pending;
-
-    public void Prepare(UserContext userContext, UserModel user)
-    {
-        if (user.LastBotMessageId is not { } lastMessage)
-            return;
-
-        var extra = userContext.UserExtra.FirstOrDefault(e => e.UserId == user.UserId);
-        if (extra is null)
-        {
-            extra = new UserExtraModel { UserId = user.UserId };
-            userContext.UserExtra.Add(extra);
-            userContext.SaveChanges();
-        }
-
-        if (!extra.KeyboardCleaned)
-            _pending = new KeyboardJob(user.UserId, user.TelegramId, extra.LastCleanedMessageId ?? lastMessage);
-    }
-
-    public void Publish()
-    {
-        if (_pending is not { } job)
-            return;
-
-        queue.Enqueue(job);
-        _pending = null;
-    }
-}
-
-public sealed class KeyboardCleanupQueue
-{
-    private readonly ConcurrentDictionary<int, byte> _active = new();
-    private readonly Channel<KeyboardJob> _jobs = Channel.CreateUnbounded<KeyboardJob>(
-        new UnboundedChannelOptions { SingleReader = true });
-
-    internal void Enqueue(KeyboardJob job)
-    {
-        if (_active.TryAdd(job.UserId, 0))
-            _jobs.Writer.TryWrite(job);
-    }
-
-    internal IAsyncEnumerable<KeyboardJob> ReadAllAsync(CancellationToken token) => _jobs.Reader.ReadAllAsync(token);
-    internal void Complete(KeyboardJob job) => _active.TryRemove(job.UserId, out _);
-}
-
-public sealed class KeyboardCleaner(KeyboardCleanupQueue queue, IServiceScopeFactory scopes,
+public class KeyboardCleaner(KeyboardCleanupQueue queue, IServiceScopeFactory scopes,
     TimeProvider clock, ILogger<KeyboardCleaner> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

@@ -4,7 +4,7 @@ using WishlistBot.Model.User;
 namespace WishlistBot.Notification;
 
 /// <summary>Кому и какой список друзей с днями рождения отправлять.</summary>
-public sealed record BirthdayDigest(int UserId, List<FriendBirthday> Friends);
+public record BirthdayDigest(int UserId, List<FriendBirthday> Friends);
 
 /// <summary>
 /// Собирает дайджесты дней рождения: для каждого пользователя — его друзья,

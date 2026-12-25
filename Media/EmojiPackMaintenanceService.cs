@@ -12,7 +12,7 @@ namespace WishlistBot.Media;
 /// не нужен — здесь только хвосты. Пачками и с паузой: у Telegram есть лимиты на создание
 /// стикеров, а 2 CPU контейнера не любят спешки.
 /// </summary>
-public sealed class EmojiPackMaintenanceService(
+public class EmojiPackMaintenanceService(
     IServiceScopeFactory scopes, TimeProvider clock, ILogger<EmojiPackMaintenanceService> logger) : BackgroundService
 {
     public const int BatchSize = 5;

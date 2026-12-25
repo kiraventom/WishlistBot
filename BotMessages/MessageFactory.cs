@@ -10,7 +10,7 @@ using WishlistBot.Queries.Notification;
 namespace WishlistBot.BotMessages;
 
 /// <summary>Каждый показ получает новый экран, в том числе при повторном открытии внутри одного scope.</summary>
-public sealed class MessageFactory(IServiceProvider services, RouteCatalog catalog, ILogger logger, DeepLink links, TimeProvider clock)
+public class MessageFactory(IServiceProvider services, RouteCatalog catalog, ILogger logger, DeepLink links, TimeProvider clock)
 {
     public T Create<T>() where T : BotMessage => services.GetRequiredService<T>();
 

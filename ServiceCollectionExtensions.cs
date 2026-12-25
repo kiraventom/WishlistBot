@@ -9,12 +9,6 @@ using WishlistBot.Notification;
 
 namespace WishlistBot;
 
-public sealed record BotPaths(string ConfigDirectory)
-{
-    public string ConfigFile => Path.Combine(ConfigDirectory, "config.json");
-    public string LogDirectory => Path.Combine(ConfigDirectory, "logs");
-}
-
 public static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddWishlistBot(

@@ -8,26 +8,7 @@ using WishlistBot.Model.User;
 namespace WishlistBot.Profiles;
 
 /// <summary>Что бот знает о человеке из профиля Telegram: имя и тэг (<c>@username</c>).</summary>
-public sealed record TelegramProfile(string FirstName, string Tag);
-
-/// <summary>Итог одного прохода <see cref="ProfileSyncService"/> — для лога и для проверок.</summary>
-public sealed class ProfileSyncReport
-{
-    /// <summary>Сколько человек спросили у Telegram.</summary>
-    public int Asked { get; set; }
-
-    /// <summary>Сколько раз поменялось имя.</summary>
-    public int Renamed { get; set; }
-
-    /// <summary>Сколько раз поменялся тэг (в том числе «тэг убрали»).</summary>
-    public int Retagged { get; set; }
-
-    /// <summary>Профиль не удалось прочитать или записать.</summary>
-    public int Failed { get; set; }
-
-    /// <summary>Проход прерван: Telegram подряд отвечал ошибкой — долбить дальше бессмысленно.</summary>
-    public bool Aborted { get; set; }
-}
+public record TelegramProfile(string FirstName, string Tag);
 
 /// <summary>
 /// Имя и тэг из профиля Telegram. Бот узнаёт их только из апдейта, а человек меняет имя
