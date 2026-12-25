@@ -12,8 +12,6 @@ public class BroadcastModel
     public DateTime? DateTimeSent { get; set; }
     public bool Deleted { get; set; }
 
-    public string BuildLink() => DeepLink.BuildBroadcast(BroadcastId);
-
     /// <summary>
     /// Превью текста рассылки — одной строкой. Текст рассылки пишется свободно и бывает
     /// многострочным, а превью идёт в ячейку таблицы, где перевод строки рвёт строку

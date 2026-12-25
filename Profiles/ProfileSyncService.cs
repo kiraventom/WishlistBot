@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
-using Serilog;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using WishlistBot.Model.User;
@@ -7,26 +8,7 @@ using WishlistBot.Model.User;
 namespace WishlistBot.Profiles;
 
 /// <summary>Что бот знает о человеке из профиля Telegram: имя и тэг (<c>@username</c>).</summary>
-public sealed record TelegramProfile(string FirstName, string Tag);
-
-/// <summary>Итог одного прохода <see cref="ProfileSyncService"/> — для лога и для проверок.</summary>
-public sealed class ProfileSyncReport
-{
-    /// <summary>Сколько человек спросили у Telegram.</summary>
-    public int Asked { get; set; }
-
-    /// <summary>Сколько раз поменялось имя.</summary>
-    public int Renamed { get; set; }
-
-    /// <summary>Сколько раз поменялся тэг (в том числе «тэг убрали»).</summary>
-    public int Retagged { get; set; }
-
-    /// <summary>Профиль не удалось прочитать или записать.</summary>
-    public int Failed { get; set; }
-
-    /// <summary>Проход прерван: Telegram подряд отвечал ошибкой — долбить дальше бессмысленно.</summary>
-    public bool Aborted { get; set; }
-}
+public record TelegramProfile(string FirstName, string Tag);
 
 /// <summary>
 /// Имя и тэг из профиля Telegram. Бот узнаёт их только из апдейта, а человек меняет имя
@@ -43,7 +25,11 @@ public sealed class ProfileSyncReport
 /// ошибка на человека не рвёт проход, а несколько подряд идущих ошибок означают
 /// «Telegram недоступен» — проход прекращается.
 /// </summary>
-public class ProfileSyncService
+public class ProfileSyncService(
+    IDbContextFactory<UserContext> contexts,
+    ITelegramBotClient client,
+    TimeProvider clock,
+    ILogger<ProfileSyncService> logger) : BackgroundService
 {
     /// <summary>Сколько пользователей спрашиваем за один запрос (один <c>getChat</c> на человека).</summary>
     public const int BatchSize = 50;
@@ -77,25 +63,7 @@ public class ProfileSyncService
 
     private static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(15);
 
-    private bool _started;
-    private ILogger _logger;
-    private ITelegramBotClient _client;
     private DateOnly? _lastRunDate;
-
-    public static ProfileSyncService Instance { get; } = new();
-
-    public void Start(ILogger logger, ITelegramBotClient client)
-    {
-        if (_started)
-            return;
-
-        _started = true;
-        _logger = logger;
-        _client = client;
-
-        _logger.Information("Profile sync service started");
-        _ = Task.Run(RunLoop);
-    }
 
     /// <summary>
     /// Пора ли запускать суточный проход: раз в день и не раньше <see cref="RunTime"/>.
@@ -122,7 +90,7 @@ public class ProfileSyncService
 
         for (var batch = 0; batch < MaxBatches; ++batch)
         {
-            var users = LoadStale(BatchSize);
+            var users = await LoadStale(BatchSize, cancellationToken);
 
             // Проход заканчивается, когда устаревших не осталось: все, кого спросили,
             // получили свежий ProfileCheckedAt и ушли в конец очереди
@@ -150,12 +118,12 @@ public class ProfileSyncService
                     ++report.Failed;
                     ++consecutiveFailures;
 
-                    _logger?.Warning(
+                    logger.LogWarning(
                         "Couldn't read Telegram profile of user {userId}: {error}", userId, e.Message);
 
                     // Отметку ставим и на ошибке: иначе один недоступный профиль
                     // (удалил аккаунт, заблокировал бота) будет возвращаться каждый проход
-                    TouchCheckedAt(userId);
+                    await TouchCheckedAt(userId, cancellationToken);
 
                     if (consecutiveFailures >= MaxConsecutiveFailures)
                     {
@@ -164,12 +132,12 @@ public class ProfileSyncService
                     }
 
                     if (RequestDelay > TimeSpan.Zero)
-                        await Task.Delay(RequestDelay, cancellationToken);
+                        await Task.Delay(RequestDelay, clock, cancellationToken);
 
                     continue;
                 }
 
-                var saved = TrySave(userId, profile);
+                var saved = await TrySave(userId, profile, cancellationToken);
 
                 if (saved.Renamed)
                     ++report.Renamed;
@@ -178,14 +146,14 @@ public class ProfileSyncService
                     ++report.Retagged;
 
                 if (RequestDelay > TimeSpan.Zero)
-                    await Task.Delay(RequestDelay, cancellationToken);
+                    await Task.Delay(RequestDelay, clock, cancellationToken);
             }
 
             if (report.Aborted)
                 break;
 
             if (BatchDelay > TimeSpan.Zero)
-                await Task.Delay(BatchDelay, cancellationToken);
+                await Task.Delay(BatchDelay, clock, cancellationToken);
         }
 
         return report;
@@ -198,34 +166,34 @@ public class ProfileSyncService
     }
 
     /// <summary>Пользователи, которых давно не сверяли: кого дольше всех — первыми.</summary>
-    private static List<(int UserId, long TelegramId)> LoadStale(int batchSize)
+    private async Task<List<(int UserId, long TelegramId)>> LoadStale(int batchSize, CancellationToken cancellationToken)
     {
-        var cutoff = DateTime.UtcNow - RefreshInterval;
+        var cutoff = clock.GetUtcNow().UtcDateTime - RefreshInterval;
 
-        using var userContext = UserContext.Create();
+        await using var userContext = await contexts.CreateDbContextAsync(cancellationToken);
 
-        return userContext.Users
+        var users = await userContext.Users
             .AsNoTracking()
             .Where(user => user.ProfileCheckedAt == null || user.ProfileCheckedAt < cutoff)
             .OrderBy(user => user.ProfileCheckedAt ?? DateTime.MinValue)
             .Take(batchSize)
             .Select(user => new { user.UserId, user.TelegramId })
-            .ToList()
-            .Select(user => (user.UserId, user.TelegramId))
-            .ToList();
+            .ToListAsync(cancellationToken);
+
+        return users.Select(user => (user.UserId, user.TelegramId)).ToList();
     }
 
     /// <summary>
     /// Записывает имя и тэг, если они изменились, и ставит отметку сверки. Свой контекст
     /// на пользователя: падение на одном профиле не тянет за собой остальные.
     /// </summary>
-    private SaveResult TrySave(int userId, TelegramProfile profile)
+    private async Task<SaveResult> TrySave(int userId, TelegramProfile profile, CancellationToken cancellationToken)
     {
         try
         {
-            using var userContext = UserContext.Create();
+            await using var userContext = await contexts.CreateDbContextAsync(cancellationToken);
 
-            var user = userContext.Users.FirstOrDefault(row => row.UserId == userId);
+            var user = await userContext.Users.FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
 
             if (user is null)
                 return SaveResult.Nothing;
@@ -236,7 +204,7 @@ public class ProfileSyncService
             // а «без имени» человек выглядел бы в списках хуже, чем со старым
             if (!string.IsNullOrWhiteSpace(profile.FirstName) && user.FirstName != profile.FirstName)
             {
-                _logger?.Information("Name of [{userId}] is updated: '{old}' → '{new}'",
+                logger.LogInformation("Name of [{userId}] is updated: '{old}' → '{new}'",
                     userId, user.FirstName, profile.FirstName);
                 user.FirstName = profile.FirstName;
                 renamed = true;
@@ -247,40 +215,40 @@ public class ProfileSyncService
             // Тэг меняется и на «убран в Telegram»: тогда упоминание падает на tg://user?id=
             if (user.Tag != profile.Tag)
             {
-                _logger?.Information("Tag of [{userId}] is updated: '{old}' → '{new}'",
+                logger.LogInformation("Tag of [{userId}] is updated: '{old}' → '{new}'",
                     userId, user.Tag, profile.Tag);
                 user.Tag = profile.Tag;
                 retagged = true;
             }
 
-            user.ProfileCheckedAt = DateTime.UtcNow;
-            userContext.SaveChanges();
+            user.ProfileCheckedAt = clock.GetUtcNow().UtcDateTime;
+            await userContext.SaveChangesAsync(cancellationToken);
 
             return new SaveResult(renamed, retagged);
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger?.Warning("Couldn't save profile of user {userId}: {error}", userId, e.Message);
+            logger.LogWarning("Couldn't save profile of user {userId}: {error}", userId, e.Message);
             return SaveResult.Nothing;
         }
     }
 
     /// <summary>Отметка сверки без изменений: строка должна уйти в конец очереди в любом случае.</summary>
-    private static void TouchCheckedAt(int userId)
+    private async Task TouchCheckedAt(int userId, CancellationToken cancellationToken)
     {
         try
         {
-            using var userContext = UserContext.Create();
+            await using var userContext = await contexts.CreateDbContextAsync(cancellationToken);
 
-            var user = userContext.Users.FirstOrDefault(row => row.UserId == userId);
+            var user = await userContext.Users.FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
 
             if (user is null)
                 return;
 
-            user.ProfileCheckedAt = DateTime.UtcNow;
-            userContext.SaveChanges();
+            user.ProfileCheckedAt = clock.GetUtcNow().UtcDateTime;
+            await userContext.SaveChangesAsync(cancellationToken);
         }
-        catch
+        catch when (!cancellationToken.IsCancellationRequested)
         {
             // Отметить не удалось — не беда: пользователь просто вернётся в следующем проходе
         }
@@ -289,37 +257,39 @@ public class ProfileSyncService
     /// <summary>Имя и тэг из профиля Telegram.</summary>
     private async Task<TelegramProfile> ReadFromTelegram(long telegramId, CancellationToken cancellationToken)
     {
-        var chat = await _client.GetChat(new ChatId(telegramId), cancellationToken);
+        var chat = await client.GetChat(new ChatId(telegramId), cancellationToken);
 
         return new TelegramProfile(chat.FirstName, chat.Username);
     }
 
-    private async Task RunLoop()
+    protected override async Task ExecuteAsync(CancellationToken cancellationToken)
     {
-        await Task.Delay(StartupDelay);
+        logger.LogInformation("Profile sync service started");
+        await Task.Delay(StartupDelay, clock, cancellationToken);
 
-        await RunPassLoggedAsync();
+        await RunPassLoggedAsync(cancellationToken);
 
-        while (true)
+        while (!cancellationToken.IsCancellationRequested)
         {
-            await Task.Delay(CheckInterval);
+            await Task.Delay(CheckInterval, clock, cancellationToken);
 
-            if (!IsRunDue(DateTime.Now))
+            var now = clock.GetLocalNow().DateTime;
+            if (!IsRunDue(now))
                 continue;
 
-            MarkRun(DateTime.Now);
-            await RunPassLoggedAsync();
+            MarkRun(now);
+            await RunPassLoggedAsync(cancellationToken);
         }
     }
 
-    private async Task RunPassLoggedAsync()
+    private async Task RunPassLoggedAsync(CancellationToken cancellationToken)
     {
         try
         {
             var report = await RunPassAsync(
-                telegramId => ReadFromTelegram(telegramId, CancellationToken.None));
+                telegramId => ReadFromTelegram(telegramId, cancellationToken), cancellationToken);
 
-            _logger?.Information(
+            logger.LogInformation(
                 "Profile sync: asked {asked}, renamed {renamed}, retagged {retagged}, failed {failed}{aborted}",
                 report.Asked,
                 report.Renamed,
@@ -327,9 +297,9 @@ public class ProfileSyncService
                 report.Failed,
                 report.Aborted ? ", aborted (Telegram is unavailable)" : string.Empty);
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger?.Error("Profile sync failed: {error}", e.ToString());
+            logger.LogError("Profile sync failed: {error}", e.ToString());
         }
     }
 }

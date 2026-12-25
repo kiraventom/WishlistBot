@@ -12,7 +12,7 @@ namespace WishlistBot.BotMessages;
 [AllowedListPositions(ListPosition.Claim)]
 [AllowedTypes(QueryParameterType.SetListPageTo, QueryParameterType.ClaimWish, QueryParameterType.WishId)]
 [MessageFor(typeof(MyClaimsQuery))]
-public class MyClaimsMessage(ILogger logger) : UserBotMessage(logger)
+public class MyClaimsMessage(ILogger logger, DeepLink links, TimeProvider clock, AvatarPackService avatars) : UserBotMessage(logger)
 {
     /// <summary>Колонки таблицы: Друг | Виш | ДР.</summary>
     private const int ColumnsCount = 3;
@@ -33,7 +33,8 @@ public class MyClaimsMessage(ILogger logger) : UserBotMessage(logger)
             userContext.SaveChanges();
         }
 
-        var claimedWishes = sender.GetSortedClaimedWishes();
+        var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        var claimedWishes = sender.GetSortedClaimedWishes(today);
 
         Text.Heading("Ваши брони");
 
@@ -44,7 +45,6 @@ public class MyClaimsMessage(ILogger logger) : UserBotMessage(logger)
         if (page.Count == 0)
             return Task.CompletedTask;
 
-        var today = DateOnly.FromDateTime(DateTime.Now);
 
         Text.Table(table =>
         {
@@ -57,7 +57,7 @@ public class MyClaimsMessage(ILogger logger) : UserBotMessage(logger)
                 TextListMessageUtils.AddRemainingRow(table, RemainingCaption(page.FirstIndex), ColumnsCount);
 
             // Аватарки владельцев броней — одним запросом на страницу
-            var avatarIds = AvatarPackService.GetEmojiIds(
+            var avatarIds = avatars.GetEmojiIds(
                 claimedWishes.Skip(page.FirstIndex).Take(page.Count).Select(wish => wish.OwnerId));
 
             for (var i = 0; i < page.Count; ++i)
@@ -75,7 +75,7 @@ public class MyClaimsMessage(ILogger logger) : UserBotMessage(logger)
 
                         cell.InlineMention(claimedWish.Owner);
                     },
-                    cell => cell.InlineUrl(claimedWish.Name, claimedWish.BuildLink(claimedWish.Owner.SubscribeId, returnToClaims: true)),
+                    cell => cell.InlineUrl(claimedWish.Name, links.BuildLink(claimedWish, claimedWish.Owner.SubscribeId, returnToClaims: true)),
                     cell => FriendBirthdayLine.AddBirthdayCell(cell, claimedWish.Owner.Profile?.Birthday, today));
             }
 

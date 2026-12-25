@@ -11,17 +11,20 @@ namespace WishlistBot.BotMessages.Notification;
 /// <summary>Друзьям: владелец сделал виш постоянным.</summary>
 public class WishPermanentNotificationMessage : BotMessage, INotificationMessage
 {
+    private readonly DeepLink _links;
     private readonly int _notificationSourceId;
     private readonly int _wishId;
 
-    public WishPermanentNotificationMessage(ILogger logger, int notificationSourceId, int wishId) : base(logger)
+    public WishPermanentNotificationMessage(ILogger logger, DeepLink links, int notificationSourceId, int wishId) : base(logger)
     {
+        _links = links;
         _notificationSourceId = notificationSourceId;
         _wishId = wishId;
     }
 
-    public WishPermanentNotificationMessage(ILogger logger, NotificationModel notificationModel) : base(logger)
+    public WishPermanentNotificationMessage(ILogger logger, DeepLink links, NotificationModel notificationModel) : base(logger)
     {
+        _links = links;
         _notificationSourceId = notificationModel.SourceId;
         _wishId = notificationModel.SubjectId.Value;
     }
@@ -37,7 +40,7 @@ public class WishPermanentNotificationMessage : BotMessage, INotificationMessage
            .ItalicBold(wish.Name)
            .Italic(" постоянным!");
 
-        Text.AddNotificationsSettingsLink();
+        Text.AddNotificationsSettingsLink(_links);
 
         Keyboard
            .AddButton<ShowWishQuery>("Перейти к вишу",

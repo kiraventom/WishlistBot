@@ -9,7 +9,7 @@ namespace WishlistBot.BotMessages.Admin.Broadcasts;
 
 [ChildMessage(typeof(ConfirmDeleteBroadcastMessage))]
 [MessageFor(typeof(DeleteBroadcastQuery))]
-public class DeleteBroadcastMessage(ILogger logger) : UserBotMessage(logger)
+public class DeleteBroadcastMessage(ILogger logger, NotificationService notifications) : UserBotMessage(logger)
 {
     protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -23,7 +23,7 @@ public class DeleteBroadcastMessage(ILogger logger) : UserBotMessage(logger)
         var recepientIds = userContext.Users.AsNoTracking().Select(c => c.UserId).ToList();
 
         // Удаление идёт через ту же очередь, что и доставка: по строке на получателя
-        NotificationService.Instance.EnqueueBroadcastDelete(userContext, broadcastToDelete.BroadcastId, recepientIds);
+        notifications.EnqueueBroadcastDelete(userContext, broadcastToDelete.BroadcastId, recepientIds);
 
         Text.Italic("Broadcast deletion started");
         return Task.CompletedTask;

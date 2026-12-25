@@ -23,7 +23,7 @@ namespace WishlistBot.BotMessages;
 [AllowedTypes(QueryParameterType.WishId, QueryParameterType.ClaimWish, QueryParameterType.ReturnToMyClaims, QueryParameterType.SaveDraft, QueryParameterType.ShowHelp)]
 [ChildMessage(typeof(CompactListMessage))]
 [MessageFor(typeof(ShowWishQuery))]
-public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewModel>(logger)
+public class ShowWishMessage(ILogger logger, DeepLink links, TimeProvider clock, MediaStorage media, NotificationService notifications) : ViewModelMessage<ShowWishViewModel>(logger)
 {
     protected override async Task<ShowWishViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -76,7 +76,7 @@ public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewMode
                     // If claimer is not a friend of the wish owner, make them friends automatically
                     if (!FriendshipManager.IsFriend(userContext, sender.UserId, target.UserId))
                     {
-                        await AddFriendMessage.PerformAddFriend(Logger, userContext, sender, target);
+                        await AddFriendMessage.PerformAddFriend(notifications, userContext, sender, target);
                     }
                 }
                 // Unclaim wish claimed by sender
@@ -138,7 +138,7 @@ public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewMode
             Next: navigation.Next,
             BackList: navigation.BackList,
             BackPageIndex: navigation.BackPageIndex,
-            ShareLink: wish.BuildLink(target.SubscribeId),
+            ShareLink: links.BuildLink(wish, target.SubscribeId),
             OwnerFirstName: target.FirstName,
             ShowHelp: showHelp);
     }
@@ -164,7 +164,7 @@ public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewMode
     /// такой список и продолжается. Окно, открытое из «Моих броней», листается лентой броней
     /// зрителя, обычное — вишлистом владельца (в порядке зрителя).
     /// </summary>
-    private static WishNavigation CollectNeighbours(
+    private WishNavigation CollectNeighbours(
         UserContext userContext,
         UserModel sender,
         UserModel target,
@@ -184,7 +184,7 @@ public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewMode
     /// на пустом wish.Claimer (исключение ловил BotMessageSender и показывал «Что-то
     /// пошло не так», а снятая бронь в это время уже сохранялась — см. коммит апдейта)
     /// </summary>
-    private static WishNavigation CollectClaimNeighbours(UserContext userContext, UserModel sender, WishModel wish)
+    private WishNavigation CollectClaimNeighbours(UserContext userContext, UserModel sender, WishModel wish)
     {
         // Владелец виша и его профиль нужны для того же порядка, что в списке броней
         // (сортировка по ближайшему ДР) — иначе стрелки ходили бы не по тому списку
@@ -192,7 +192,8 @@ public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewMode
             .Query().Include(cw => cw.Owner).ThenInclude(owner => owner.Profile).Load();
         userContext.Entry(wish).Reference(w => w.Owner).Query().Include(owner => owner.Profile).Load();
 
-        var claimedWishes = sender.GetSortedClaimedWishes();
+        var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        var claimedWishes = sender.GetSortedClaimedWishes(today);
 
         var totalCount = claimedWishes.Count;
         var index = claimedWishes.IndexOf(wish);
@@ -201,7 +202,7 @@ public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewMode
         // которое он занимал, известно — по нему и считаем соседей
         var listed = index >= 0;
         if (!listed)
-            index = sender.GetClaimSlot(wish);
+            index = sender.GetClaimSlot(wish, today);
 
         var prevIndex = index - 1;
         var nextIndex = listed ? index + 1 : index;
@@ -464,7 +465,7 @@ public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewMode
             Type = NotificationMessageType.NewWish
         };
 
-        await NotificationService.Instance.SendToFriends(newWishNotification, userContext);
+        await notifications.SendToFriends(newWishNotification, userContext);
 
         return newWish;
     }
@@ -534,7 +535,7 @@ public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewMode
             editWishNotification.SetExtraInt((int)wishPropertyType);
 
             // Об изменении виша знает только тот, кто его забронировал
-            await NotificationService.Instance.SendToClaimer(editWishNotification, userContext, editedWish.ClaimNotificationRecipientId);
+            await notifications.SendToClaimer(editWishNotification, userContext, editedWish.ClaimNotificationRecipientId);
         }
 
         if (becamePermanent)
@@ -546,7 +547,7 @@ public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewMode
                 Type = NotificationMessageType.WishPermanent,
             };
 
-            await NotificationService.Instance.SendToFriends(permanentNotification, userContext);
+            await notifications.SendToFriends(permanentNotification, userContext);
         }
 
         return editedWish;
@@ -557,13 +558,13 @@ public class ShowWishMessage(ILogger logger) : ViewModelMessage<ShowWishViewMode
     /// в списке (<see cref="WishModel.Order"/>) не трогаем: правка не должна ни снимать бронь,
     /// ни переставлять виш в чужом вишлисте.
     /// </summary>
-    private static void ApplyDraft(UserContext userContext, WishModel wish, WishDraftModel draft)
+    private void ApplyDraft(UserContext userContext, WishModel wish, WishDraftModel draft)
     {
         // Картинка могла смениться. Старый блоб и его стикер-миниатюру освобождаем так же,
         // как при удалении виша: после коммита MediaStorage удалит то, на что никто
         // больше не ссылается (см. UserContext.SaveChanges)
         if (!string.Equals(wish.MediaKey, draft.MediaKey, StringComparison.Ordinal))
-            MediaStorage.ReleaseLater([wish.MediaKey]);
+            media.ReleaseLater([wish.MediaKey]);
 
         wish.Name = draft.Name;
         wish.Description = draft.Description;

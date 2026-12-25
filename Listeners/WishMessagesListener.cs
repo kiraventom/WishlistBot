@@ -11,9 +11,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace WishlistBot.Listeners;
 
-public class WishMessagesListener(ILogger logger, BotMessageSender sender) : IListener
+public class WishMessagesListener(ILogger logger, IScreenSender sender, MessageFactory messages, MediaStorage media) : IListener
 {
-    public async Task<HandleResult> HandleMessageAsync(Message message, UserContext userContext, int userId)
+    public async Task<HandleResult> HandleMessageAsync(Message message, UserContext userContext, int userId, CancellationToken cancellationToken = default)
     {
         var user = userContext.Users.Include(u => u.CurrentWish).First(u => u.UserId == userId);
         switch (user.BotState)
@@ -40,10 +40,10 @@ public class WishMessagesListener(ILogger logger, BotMessageSender sender) : ILi
 
         // Черновик помнит, откуда он взялся: правка существующего виша или новый виш
         BotMessage wishDraftMessage = user.CurrentWish?.OriginalId is null
-            ? new NewWishMessage(logger)
-            : new EditWishMessage(logger);
+            ? messages.Create<NewWishMessage>()
+            : messages.Create<EditWishMessage>();
 
-        await sender.SendOrEdit(userContext, user.UserId, wishDraftMessage, forceNewMessage: true);
+        await sender.SendOrEdit(userContext, user.UserId, wishDraftMessage, forceNewMessage: true, cancellationToken: cancellationToken);
         return true;
     }
 
@@ -93,7 +93,7 @@ public class WishMessagesListener(ILogger logger, BotMessageSender sender) : ILi
             return;
         }
 
-        user.CurrentWish.MediaKey = await MediaStorage.Instance.RegisterAsync(photo);
+        user.CurrentWish.MediaKey = await media.RegisterAsync(photo);
         logger.Information("Photo [{key}] is added to {firstName} [{userId}] wish", user.CurrentWish.MediaKey, user.FirstName, user.UserId);
 
         if (message.MediaGroupId is not null)

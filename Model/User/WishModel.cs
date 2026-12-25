@@ -70,8 +70,5 @@ public class WishModel
 
         return wish;
     }
-
-    public string BuildLink(string subscribeId, bool returnToClaims = false) =>
-        DeepLink.BuildWish(subscribeId[..20], WishId, returnToClaims);
 }
 

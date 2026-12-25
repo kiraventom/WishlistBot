@@ -11,7 +11,7 @@ namespace WishlistBot.BotMessages.Friends;
 
 [ChildMessage(typeof(MyFriendsMessage))]
 [MessageFor(typeof(FriendQuery))]
-public class FriendMessage(ILogger logger) : UserBotMessage(logger)
+public class FriendMessage(ILogger logger, DeepLink links, TimeProvider clock, MediaStorage media) : UserBotMessage(logger)
 {
     protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -85,7 +85,7 @@ public class FriendMessage(ILogger logger) : UserBotMessage(logger)
 
         // Аватарка — картинкой под заголовком, как фото виша в окне виша. Нет аватарки
         // (или блоб ещё не сохранён) — блока просто не будет
-        if (target.Avatar?.CustomEmojiId is not null && MediaStorage.Instance.HasData(AvatarPackService.BuildMediaKey(target.TelegramId)))
+        if (target.Avatar?.CustomEmojiId is not null && media.HasData(AvatarPackService.BuildMediaKey(target.TelegramId)))
             Text.Media(AvatarPackService.BuildMediaKey(target.TelegramId));
 
         const string calendar = "\U0001f4c5 ";
@@ -101,7 +101,7 @@ public class FriendMessage(ILogger logger) : UserBotMessage(logger)
         }
         else
         {
-            var today = DateOnly.FromDateTime(DateTime.Now);
+            var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
             var nextBirthday = BirthdayUtils.GetNextBirthday(birthday, today);
             var daysBeforeBirthday = BirthdayUtils.GetDaysUntil(nextBirthday, today);
             var nextAge = BirthdayUtils.GetAge(birthday, nextBirthday);
@@ -133,7 +133,7 @@ public class FriendMessage(ILogger logger) : UserBotMessage(logger)
         // Футер: ссылка на вишлист с кнопкой копирования
         Text.Divider();
         Text.Verbatim("Ссылка на вишлист: ");
-        Text.CopyButton($"{link} Скопировать", target.GetSubscribeLink());
+        Text.CopyButton($"{link} Скопировать", links.GetSubscribeLink(target));
 
         // Если виши есть — их количество показано на кнопке «Открыть вишлист»
         if (target.Wishes.Count == 0)

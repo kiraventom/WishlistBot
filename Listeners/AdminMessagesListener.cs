@@ -1,3 +1,4 @@
+using WishlistBot.BotMessages;
 using Serilog;
 using Telegram.Bot;
 using Telegram.Bot.Types;
@@ -8,15 +9,15 @@ using WishlistBot.Model.User;
 
 namespace WishlistBot.Listeners;
 
-public class AdminMessagesListener(ILogger logger, BotMessageSender sender) : IListener
+public class AdminMessagesListener(ILogger logger, IScreenSender sender, MessageFactory messages, MediaStorage media) : IListener
 {
-    public async Task<HandleResult> HandleMessageAsync(Message message, UserContext userContext, int userId)
+    public async Task<HandleResult> HandleMessageAsync(Message message, UserContext userContext, int userId, CancellationToken cancellationToken = default)
     {
         var user = userContext.Users.First(u => u.UserId == userId);
         switch (user.BotState)
         {
             case BotState.ListenForBroadcast:
-                await HandleBroadcastAsync(userContext, message, user);
+                await HandleBroadcastAsync(userContext, message, user, cancellationToken);
                 break;
 
             default:
@@ -26,7 +27,7 @@ public class AdminMessagesListener(ILogger logger, BotMessageSender sender) : IL
         return true;
     }
 
-    private async Task HandleBroadcastAsync(UserContext userContext, Message message, UserModel user)
+    private async Task HandleBroadcastAsync(UserContext userContext, Message message, UserModel user, CancellationToken cancellationToken)
     {
         var text = message.Text ?? message.Caption;
         var photo = message.Photo.Largest();
@@ -43,15 +44,15 @@ public class AdminMessagesListener(ILogger logger, BotMessageSender sender) : IL
         var broadcast = new BroadcastModel()
         {
             Text = text,
-            MediaKey = photo is null ? null : await MediaStorage.Instance.RegisterAsync(photo)
+            MediaKey = photo is null ? null : await media.RegisterAsync(photo)
         };
 
-        await SendFinishAddBroadcastMessage(userContext, user, broadcast);
+        await SendFinishAddBroadcastMessage(userContext, user, broadcast, cancellationToken);
     }
 
-    private async Task SendFinishAddBroadcastMessage(UserContext userContext, UserModel user, BroadcastModel broadcast)
+    private async Task SendFinishAddBroadcastMessage(UserContext userContext, UserModel user, BroadcastModel broadcast, CancellationToken cancellationToken)
     {
-        var message = new FinishAddBroadcastMessage(logger, broadcast);
-        await sender.SendOrEdit(userContext, user.UserId, message, forceNewMessage: true);
+        var message = messages.FinishAddBroadcast(broadcast);
+        await sender.SendOrEdit(userContext, user.UserId, message, forceNewMessage: true, cancellationToken: cancellationToken);
     }
 }

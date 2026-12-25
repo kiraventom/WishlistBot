@@ -4,7 +4,7 @@ using WishlistBot.Model.User;
 namespace WishlistBot.Notification;
 
 /// <summary>Кому напоминать заполнить вишлист и по какому поводу.</summary>
-public sealed record WishlistFillReminder(int UserId, WishlistHoliday Holiday);
+public record WishlistFillReminder(int UserId, WishlistHoliday Holiday);
 
 /// <summary>
 /// Собирает напоминания заполнить вишлист: у кого ближайший праздник попал в окно
@@ -15,19 +15,27 @@ public static class WishlistFillNotificationService
     /// <summary>Имя записи в <see cref="ScheduledNotificationModel"/>.</summary>
     public const string StateName = "wishlist_fill";
 
-    public static List<WishlistFillReminder> BuildReminders(UserContext userContext, DateOnly today)
-    {
-        var users = userContext.Users
+    public static List<WishlistFillReminder> BuildReminders(UserContext userContext, DateOnly today) =>
+        BuildReminders(Candidates(userContext).ToList(), today, CancellationToken.None);
+
+    internal static async Task<List<WishlistFillReminder>> BuildRemindersAsync(
+        UserContext userContext, DateOnly today, CancellationToken cancellationToken) =>
+        BuildReminders(await Candidates(userContext).ToListAsync(cancellationToken), today, cancellationToken);
+
+    private static IQueryable<UserModel> Candidates(UserContext userContext) =>
+        userContext.Users
             .Include(u => u.Settings)
             .Include(u => u.Profile)
             .Include(u => u.WishlistFillState)
-            .Where(u => u.Settings.WishlistFillNotifications)
-            .ToList();
+            .Where(u => u.Settings.WishlistFillNotifications);
 
+    private static List<WishlistFillReminder> BuildReminders(List<UserModel> users, DateOnly today, CancellationToken cancellationToken)
+    {
         var reminders = new List<WishlistFillReminder>();
 
         foreach (var user in users)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (WishlistFillSchedule.GetDueHoliday(user.Profile?.Birthday, today) is not { } holiday)
                 continue;
 

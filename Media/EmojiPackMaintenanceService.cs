@@ -1,4 +1,6 @@
-using Serilog;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace WishlistBot.Media;
 
@@ -10,7 +12,8 @@ namespace WishlistBot.Media;
 /// не нужен — здесь только хвосты. Пачками и с паузой: у Telegram есть лимиты на создание
 /// стикеров, а 2 CPU контейнера не любят спешки.
 /// </summary>
-public class EmojiPackMaintenanceService
+public class EmojiPackMaintenanceService(
+    IServiceScopeFactory scopes, TimeProvider clock, ILogger<EmojiPackMaintenanceService> logger) : BackgroundService
 {
     public const int BatchSize = 5;
 
@@ -30,54 +33,41 @@ public class EmojiPackMaintenanceService
     private static readonly TimeSpan QuickPassDelay = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
 
-    private bool _started;
-
-    public static EmojiPackMaintenanceService Instance { get; } = new();
-
-    public void Start(ILogger logger)
-    {
-        if (_started)
-            return;
-
-        _started = true;
-        _ = Task.Run(() => RunLoop(logger));
-    }
-
-    private static async Task RunLoop(ILogger logger)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Первый проход — сразу, следующие — с паузой: к этому моменту фоновая догрузка
         // успевает импортировать старые блобы, и их миниатюры уже есть из чего собрать
         for (var pass = 0; pass < QuickPasses; ++pass)
         {
-            await RunPassAsync(logger, checkPacks: pass == 0, retryFailed: false);
+            await RunPassAsync(stoppingToken, checkPacks: pass == 0, retryFailed: false);
 
             if (pass < QuickPasses - 1)
-                await Task.Delay(QuickPassDelay);
+                await Task.Delay(QuickPassDelay, clock, stoppingToken);
         }
 
         while (true)
         {
-            await Task.Delay(CheckInterval);
-            await RunPassAsync(logger, checkPacks: true, retryFailed: true);
+            await Task.Delay(CheckInterval, clock, stoppingToken);
+            await RunPassAsync(stoppingToken, checkPacks: true, retryFailed: true);
         }
     }
 
-    private static async Task RunPassAsync(ILogger logger, bool checkPacks, bool retryFailed)
+    private async Task RunPassAsync(CancellationToken stoppingToken, bool checkPacks, bool retryFailed)
     {
         try
         {
             // Сначала снимаем с очереди всё, что миниатюр не заслуживает (рассылки, хвосты
             // удалённых вишей): иначе догрузка стоит на первых же безхозных картинках
-            await EmojiPackService.Instance.MarkOwnerlessMediaAsync();
+            await RunBatchAsync(service => service.MarkOwnerlessMediaAsync(stoppingToken));
 
             var batches = 0;
 
-            while (batches++ < MaxBatches && await EmojiPackService.Instance.BackfillAsync(BatchSize) > 0)
-                await Task.Delay(BatchDelay);
+            while (batches++ < MaxBatches && await RunBatchAsync(service => service.BackfillAsync(BatchSize, stoppingToken)) > 0)
+                await Task.Delay(BatchDelay, clock, stoppingToken);
 
             if (checkPacks)
             {
-                await EmojiPackService.Instance.CheckPacksAsync(retryFailed);
+                await RunBatchAsync(service => service.CheckPacksAsync(retryFailed, stoppingToken));
 
                 // Аватарки меняются без уведомления боту, поэтому их опрашиваем:
                 // на старте и раз в сутки, тем же проходом, что и сверку наборов.
@@ -85,13 +75,31 @@ public class EmojiPackMaintenanceService
                 var avatarPasses = 0;
 
                 while (avatarPasses++ < MaxBatches
-                    && await AvatarPackService.Instance.SyncAsync(AvatarBatchSize) == AvatarBatchSize)
-                    await Task.Delay(BatchDelay);
+                    && await SyncAvatarsAsync(stoppingToken) == AvatarBatchSize)
+                    await Task.Delay(BatchDelay, clock, stoppingToken);
             }
         }
-        catch (Exception e)
+        catch (Exception e) when (!stoppingToken.IsCancellationRequested)
         {
-            logger.Error("Emoji pack maintenance failed: {error}", e.ToString());
+            logger.LogError(e, "Emoji pack maintenance failed");
         }
+    }
+
+    private async Task RunBatchAsync(Func<EmojiPackService, Task> operation)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await operation(scope.ServiceProvider.GetRequiredService<EmojiPackService>());
+    }
+
+    private async Task<int> RunBatchAsync(Func<EmojiPackService, Task<int>> operation)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await operation(scope.ServiceProvider.GetRequiredService<EmojiPackService>());
+    }
+
+    private async Task<int> SyncAvatarsAsync(CancellationToken stoppingToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AvatarPackService>().SyncAsync(AvatarBatchSize, stoppingToken);
     }
 }

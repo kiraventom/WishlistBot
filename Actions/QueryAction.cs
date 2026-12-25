@@ -1,4 +1,3 @@
-using Telegram.Bot;
 using Serilog;
 using WishlistBot.Queries;
 using WishlistBot.BotMessages;
@@ -7,7 +6,7 @@ using WishlistBot.Model.User;
 
 namespace WishlistBot.Actions;
 
-public class QueryAction<T>(ILogger logger, BotMessageSender sender, MessageFactory messageFactory)
+public class QueryAction<T>(ILogger logger, IScreenSender sender, ICallbackAnswerer callbacks, MessageFactory messageFactory)
    : UserAction(logger, sender) where T : IQuery, new()
 {
    private readonly IQuery _query = new T();
@@ -16,7 +15,7 @@ public class QueryAction<T>(ILogger logger, BotMessageSender sender, MessageFact
 
    public override string Name => _query.Data;
 
-   public sealed override async Task ExecuteAsync(UserContext userContext, UserModel user, string actionText)
+   public sealed override async Task ExecuteAsync(UserContext userContext, UserModel user, string actionText, CancellationToken cancellationToken = default)
    {
       if (_query is IAdminQuery && !user.IsAdmin)
       {
@@ -33,19 +32,13 @@ public class QueryAction<T>(ILogger logger, BotMessageSender sender, MessageFact
       user.QueryParams = parameters.ToString();
 
       var message = MessageFactory.Build(_query, userContext, queryId);
-      await Sender.SendOrEdit(userContext, user.UserId, message);
+      await Sender.SendOrEdit(userContext, user.UserId, message, cancellationToken: cancellationToken);
 
       // Отвечаем после сборки сообщения: экран может попросить короткий тост вместо пустого
       // ответа или модальный алерт с пояснением («Что это?»)
       if (message?.AlertText is { } alertText)
-         await Sender.AnswerCallbackQuery(queryId, alertText, showAlert: true);
+         await callbacks.AnswerCallbackQuery(queryId, alertText, showAlert: true, cancellationToken: cancellationToken);
       else
-         await Sender.AnswerCallbackQuery(queryId, message?.ToastText);
-   }
-
-   public override bool IsMatch(string actionText)
-   {
-      var didParse = QueryUtils.TryParseQueryStr(actionText, out var name, out _);
-      return didParse && base.IsMatch(name);
+         await callbacks.AnswerCallbackQuery(queryId, message?.ToastText, cancellationToken: cancellationToken);
    }
 }

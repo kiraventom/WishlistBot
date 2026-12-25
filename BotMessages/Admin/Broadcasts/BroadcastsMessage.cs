@@ -12,7 +12,7 @@ namespace WishlistBot.BotMessages.Admin.Broadcasts;
 [AllowedTypes(QueryParameterType.SetListPageTo)]
 [ChildMessage(typeof(AdminMenuMessage))]
 [MessageFor(typeof(BroadcastsQuery))]
-public class BroadcastsMessage(ILogger logger) : UserBotMessage(logger)
+public class BroadcastsMessage(ILogger logger, DeepLink links) : UserBotMessage(logger)
 {
     /// <summary>Колонка таблицы: одна — название рассылки ссылкой.</summary>
     private const int ColumnsCount = 1;
@@ -64,7 +64,7 @@ public class BroadcastsMessage(ILogger logger) : UserBotMessage(logger)
                     var broadcast = broadcasts[page.FirstIndex + i];
 
                     table.Row(
-                        cell => cell.InlineUrl(BroadcastName(broadcast), broadcast.BuildLink()));
+                        cell => cell.InlineUrl(BroadcastName(broadcast), links.BuildLink(broadcast)));
                 }
 
                 var remaining = totalCount - (page.FirstIndex + page.Count);

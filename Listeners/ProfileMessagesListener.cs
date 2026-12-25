@@ -1,3 +1,4 @@
+using WishlistBot.BotMessages;
 using Serilog;
 using Telegram.Bot;
 using Telegram.Bot.Types;
@@ -9,11 +10,11 @@ using System.Globalization;
 
 namespace WishlistBot.Listeners;
 
-public class ProfileMessagesListener(ILogger logger, BotMessageSender sender) : IListener
+public class ProfileMessagesListener(ILogger logger, IScreenSender sender, MessageFactory messages) : IListener
 {
     private readonly CultureInfo _ruCulture = new CultureInfo("ru-RU");
 
-    public async Task<HandleResult> HandleMessageAsync(Message message, UserContext userContext, int userId)
+    public async Task<HandleResult> HandleMessageAsync(Message message, UserContext userContext, int userId, CancellationToken cancellationToken = default)
     {
         var user = userContext.Users.Include(u => u.Profile).First(u => u.UserId == userId);
         switch (user.BotState)
@@ -30,8 +31,8 @@ public class ProfileMessagesListener(ILogger logger, BotMessageSender sender) : 
                 return false;
         }
 
-        var editProfileMessage = new EditProfileMessage(logger);
-        await sender.SendOrEdit(userContext, user.UserId, editProfileMessage, forceNewMessage: true);
+        var editProfileMessage = messages.Create<EditProfileMessage>();
+        await sender.SendOrEdit(userContext, user.UserId, editProfileMessage, forceNewMessage: true, cancellationToken: cancellationToken);
         return true;
     }
 

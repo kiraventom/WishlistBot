@@ -10,15 +10,21 @@ namespace WishlistBot.BotMessages.Notification;
 
 public class NewFriendNotificationMessage : BotMessage, INotificationMessage
 {
+    private readonly DeepLink _links;
+    private readonly TimeProvider _clock;
     private readonly int _notificationSourceId;
 
-    public NewFriendNotificationMessage(ILogger logger, NotificationModel notification) : base(logger)
+    public NewFriendNotificationMessage(ILogger logger, DeepLink links, TimeProvider clock, NotificationModel notification) : base(logger)
     {
+        _clock = clock;
+        _links = links;
         _notificationSourceId = notification.SourceId;
     }
 
-    public NewFriendNotificationMessage(ILogger logger, int notificationSourceId) : base(logger)
+    public NewFriendNotificationMessage(ILogger logger, DeepLink links, TimeProvider clock, int notificationSourceId) : base(logger)
     {
+        _clock = clock;
+        _links = links;
         _notificationSourceId = notificationSourceId;
     }
 
@@ -33,7 +39,7 @@ public class NewFriendNotificationMessage : BotMessage, INotificationMessage
            .Include(u => u.Friends).ThenInclude(f => f.Friend).ThenInclude(friend => friend.Wishes)
            .First(u => u.UserId == userId);
 
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
         var friends = notificationTarget.GetSortedFriends(today);
 
         var friendIndex = friends.FindIndex(friend => friend.Friend.UserId == _notificationSourceId);
@@ -51,7 +57,7 @@ public class NewFriendNotificationMessage : BotMessage, INotificationMessage
            .InlineMention(notificationSource)
            .Italic(" добавил вас в друзья!");
 
-        Text.AddNotificationsSettingsLink();
+        Text.AddNotificationsSettingsLink(_links);
 
         return Task.CompletedTask;
     }

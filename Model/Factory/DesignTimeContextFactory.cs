@@ -12,12 +12,6 @@ public abstract class DesignTimeContextFactory<T> : IDesignTimeDbContextFactory<
         if (args.Length < 1)
             throw new NotSupportedException("Arg 0 should contain path to config.json");
 
-        var configFilePath = args[0];
-        var config = Config.Load(configFilePath);
-        if (config is null)
-            throw new NotSupportedException("config.json is invalid");
-
-        return config;
+        return Config.Read(args[0]);
     }
 }
-

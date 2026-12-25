@@ -11,7 +11,7 @@ public static class NotificationMessageUtils
     /// Последняя строка уведомления: ссылка на экран настроек уведомлений.
     /// Отбивается горизонтальной чертой — пустых строк не хватало, футер лип к тексту.
     /// </summary>
-    public static MessageText AddNotificationsSettingsLink(this MessageText text) =>
+    public static MessageText AddNotificationsSettingsLink(this MessageText text, DeepLink links) =>
         text.Divider()
-            .InlineUrl(NotificationsSettingsText, DeepLink.BuildSettings());
+            .InlineUrl(NotificationsSettingsText, links.BuildSettings());
 }

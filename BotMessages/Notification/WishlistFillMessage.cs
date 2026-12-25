@@ -12,7 +12,7 @@ namespace WishlistBot.BotMessages.Notification;
 /// Напоминание подготовить вишлист к празднику: приходит за 30 дней
 /// до Нового года или личного дня рождения.
 /// </summary>
-public class WishlistFillMessage(ILogger logger, WishlistHolidayKind kind) : BotMessage(logger), INotificationMessage
+public class WishlistFillMessage(ILogger logger, DeepLink links, WishlistHolidayKind kind) : BotMessage(logger), INotificationMessage
 {
     protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -23,10 +23,10 @@ public class WishlistFillMessage(ILogger logger, WishlistHolidayKind kind) : Bot
             : "Уже скоро Новый Год! Самое время заполнить ");
 
         Text
-            .InlineUrl("вишлист", DeepLink.BuildWishlist(user.SubscribeId[..20]))
+            .InlineUrl("вишлист", links.BuildWishlist(user.SubscribeId[..20]))
             .Verbatim("!");
 
-        Text.AddNotificationsSettingsLink();
+        Text.AddNotificationsSettingsLink(links);
 
         Keyboard.AddButton<MainMenuQuery>("Главное меню");
 

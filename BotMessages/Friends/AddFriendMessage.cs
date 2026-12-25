@@ -15,7 +15,7 @@ namespace WishlistBot.BotMessages.Friends;
 /// </summary>
 [AllowedTypes(QueryParameterType.UserId)]
 [MessageFor(typeof(AddFriendQuery))]
-public class AddFriendMessage(ILogger logger) : UserBotMessage(logger)
+public class AddFriendMessage(ILogger logger, NotificationService notifications) : UserBotMessage(logger)
 {
     protected override async Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -39,7 +39,7 @@ public class AddFriendMessage(ILogger logger) : UserBotMessage(logger)
         }
         else
         {
-            await PerformAddFriend(Logger, userContext, sender, target);
+            await PerformAddFriend(notifications, userContext, sender, target);
 
             Text.Italic("Теперь вы друзья с ")
                 .InlineMention(target)
@@ -55,10 +55,10 @@ public class AddFriendMessage(ILogger logger) : UserBotMessage(logger)
             .AddButton<MyFriendsQuery>("К друзьям");
     }
 
-    public static Task PerformAddFriend(ILogger logger, UserContext userContext, UserModel user, UserModel friend)
+    internal static Task PerformAddFriend(NotificationService notifications, UserContext userContext, UserModel user, UserModel friend)
     {
         FriendshipManager.AddFriend(userContext, user, friend);
 
-        return NotificationService.Instance.SendNewFriend(userContext, user, friend.UserId);
+        return notifications.SendNewFriend(userContext, user, friend.UserId);
     }
 }

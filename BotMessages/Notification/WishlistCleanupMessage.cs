@@ -12,7 +12,7 @@ namespace WishlistBot.BotMessages.Notification;
 /// Напоминание заглянуть в свой вишлист: после праздника там могли остаться
 /// забронированные виши, которые друзья уже подарили.
 /// </summary>
-public class WishlistCleanupMessage(ILogger logger, bool snooze = false) : BotMessage(logger), INotificationMessage
+public class WishlistCleanupMessage(ILogger logger, DeepLink links, TimeProvider clock, bool snooze = false) : BotMessage(logger), INotificationMessage
 {
     protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -20,7 +20,7 @@ public class WishlistCleanupMessage(ILogger logger, bool snooze = false) : BotMe
         // и больше кнопку не показываем — вместо отдельного экрана короткий тост.
         if (snooze)
         {
-            WishlistCleanupNotificationService.Snooze(userContext, userId, DateOnly.FromDateTime(DateTime.Now));
+            WishlistCleanupNotificationService.Snooze(userContext, userId, DateOnly.FromDateTime(clock.GetLocalNow().DateTime));
             ToastText = $"Напоминание придет завтра в {WishlistCleanupSchedule.RunTime:hh\\:mm}";
         }
 
@@ -28,7 +28,7 @@ public class WishlistCleanupMessage(ILogger logger, bool snooze = false) : BotMe
 
         // Все действия — обычные инлайн-ссылки: «Взглянете» ведёт на свой вишлист,
         // «напомнить завтра» — диплинк, который откладывает напоминание
-        var wishlistLink = DeepLink.BuildWishlist(user.SubscribeId[..20]);
+        var wishlistLink = links.BuildWishlist(user.SubscribeId[..20]);
 
         Text
             .Verbatim("Возможно, в вашем ")
@@ -38,12 +38,12 @@ public class WishlistCleanupMessage(ILogger logger, bool snooze = false) : BotMe
 
         if (!WishlistCleanupNotificationService.IsSnoozed(userContext, userId))
         {
-            Text.Verbatim(" или ").InlineUrl("напомнить завтра", DeepLink.BuildCleanupSnooze());
+            Text.Verbatim(" или ").InlineUrl("напомнить завтра", links.BuildCleanupSnooze());
         }
 
         Text.Verbatim("?");
 
-        Text.AddNotificationsSettingsLink();
+        Text.AddNotificationsSettingsLink(links);
 
         Keyboard.AddButton<MainMenuQuery>("Главное меню");
 

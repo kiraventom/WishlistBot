@@ -9,17 +9,20 @@ namespace WishlistBot.BotMessages.Notification;
 
 public class NewWishNotificationMessage : BotMessage, INotificationMessage
 {
+    private readonly DeepLink _links;
     private readonly int _notificationSourceId;
     private readonly int _newWishId;
 
-    public NewWishNotificationMessage(ILogger logger, int notificationSourceId, int newWishId) : base(logger)
+    public NewWishNotificationMessage(ILogger logger, DeepLink links, int notificationSourceId, int newWishId) : base(logger)
     {
+        _links = links;
         _notificationSourceId = notificationSourceId;
         _newWishId = newWishId;
     }
 
-    public NewWishNotificationMessage(ILogger logger, NotificationModel notificationModel) : base(logger)
+    public NewWishNotificationMessage(ILogger logger, DeepLink links, NotificationModel notificationModel) : base(logger)
     {
+        _links = links;
         _notificationSourceId = notificationModel.SourceId;
         _newWishId = notificationModel.SubjectId.Value;
     }
@@ -48,7 +51,7 @@ public class NewWishNotificationMessage : BotMessage, INotificationMessage
            .ItalicBold(newWish.Name)
            .Italic("'!");
 
-        Text.AddNotificationsSettingsLink();
+        Text.AddNotificationsSettingsLink(_links);
 
         return Task.CompletedTask;
     }

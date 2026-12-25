@@ -14,20 +14,28 @@ public static class WishlistCleanupNotificationService
     /// <summary>Имя записи в <see cref="ScheduledNotificationModel"/>.</summary>
     public const string StateName = "wishlist_cleanup";
 
-    public static List<int> BuildReminders(UserContext userContext, DateOnly today)
-    {
-        var users = userContext.Users
+    public static List<int> BuildReminders(UserContext userContext, DateOnly today) =>
+        BuildReminders(Candidates(userContext).ToList(), today, CancellationToken.None);
+
+    internal static async Task<List<int>> BuildRemindersAsync(
+        UserContext userContext, DateOnly today, CancellationToken cancellationToken) =>
+        BuildReminders(await Candidates(userContext).ToListAsync(cancellationToken), today, cancellationToken);
+
+    private static IQueryable<UserModel> Candidates(UserContext userContext) =>
+        userContext.Users
             .Include(u => u.Settings)
             .Include(u => u.Profile)
             .Include(u => u.Wishes)
             .Include(u => u.WishlistCleanupState)
-            .Where(u => u.Settings.WishlistCleanupNotifications)
-            .ToList();
+            .Where(u => u.Settings.WishlistCleanupNotifications);
 
+    private static List<int> BuildReminders(List<UserModel> users, DateOnly today, CancellationToken cancellationToken)
+    {
         var reminders = new List<int>();
 
         foreach (var user in users)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // Забронированные виши в своём вишлисте — то, что друзья, скорее всего, уже подарили.
             // Пользователю это число не показываем, оно нужно только как признак «есть что чистить».
             if (!user.Wishes.Any(wish => wish.HasVisibleClaim))

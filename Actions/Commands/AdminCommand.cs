@@ -1,19 +1,20 @@
-using Telegram.Bot;
+using WishlistBot.BotMessages;
 using Serilog;
 using WishlistBot.BotMessages.Admin;
 using WishlistBot.Model.User;
 
 namespace WishlistBot.Actions.Commands;
 
-public class AdminCommand(ILogger logger, BotMessageSender sender) : Command(logger, sender)
+public class AdminCommand(ILogger logger, IScreenSender sender, MessageFactory messages) : Command(logger, sender)
 {
-   public override string Name => "/admin";
+   public const string CommandName = "/admin";
+   public override string Name => CommandName;
 
-   public override async Task ExecuteAsync(UserContext userContext, UserModel user, string actionText)
+   public override async Task ExecuteAsync(UserContext userContext, UserModel user, string actionText, CancellationToken cancellationToken = default)
    {
       if (user.IsAdmin)
       {
-         await Sender.SendOrEdit(userContext, user.UserId, new AdminMenuMessage(Logger), forceNewMessage: true);
+         await Sender.SendOrEdit(userContext, user.UserId, messages.Create<AdminMenuMessage>(), forceNewMessage: true, cancellationToken: cancellationToken);
       }
       else
       {

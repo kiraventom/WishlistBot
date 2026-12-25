@@ -15,7 +15,7 @@ namespace WishlistBot.BotMessages.Notification;
 /// Внутри такого списка кнопку на каждый пункт не повесить, поэтому переходы — обычные
 /// инлайн-ссылки: ссылкой служит название виша, а у «добавил в друзья» — имя друга.
 /// </summary>
-public class MergedNotificationsMessage(ILogger logger, IReadOnlyList<PendingNotificationModel> pending) : BotMessage(logger), INotificationMessage
+public class MergedNotificationsMessage(ILogger logger, DeepLink links, IReadOnlyList<PendingNotificationModel> pending) : BotMessage(logger), INotificationMessage
 {
     /// <summary>Сколько пунктов попало в сообщение (часть может отвалиться: виш уже удалён).</summary>
     public int ItemsCount => _items.Count;
@@ -23,7 +23,7 @@ public class MergedNotificationsMessage(ILogger logger, IReadOnlyList<PendingNot
     private readonly List<MergedItem> _items = [];
 
     /// <summary>Один пункт сводки: что показать и куда вести.</summary>
-    private sealed record MergedItem(
+    private record MergedItem(
         NotificationMessageType Type,
         UserModel Source,
         WishModel Wish,
@@ -49,7 +49,7 @@ public class MergedNotificationsMessage(ILogger logger, IReadOnlyList<PendingNot
         if (_items.Count == 0)
             return Task.CompletedTask;
 
-        Text.AddNotificationsSettingsLink();
+        Text.AddNotificationsSettingsLink(links);
 
         Keyboard.AddButton<MainMenuQuery>("В главное меню");
 
@@ -99,9 +99,9 @@ public class MergedNotificationsMessage(ILogger logger, IReadOnlyList<PendingNot
         return new MergedItem(notification.Type, source, wish, oldWishName, (WishPropertyType)notification.GetExtraInt());
     }
 
-    private static void AppendItem(MessageText text, MergedItem item)
+    private void AppendItem(MessageText text, MergedItem item)
     {
-        var friendLink = DeepLink.BuildFriend(item.Source.SubscribeId[..20]);
+        var friendLink = links.BuildFriend(item.Source.SubscribeId[..20]);
 
         switch (item.Type)
         {
@@ -143,8 +143,8 @@ public class MergedNotificationsMessage(ILogger logger, IReadOnlyList<PendingNot
         }
     }
 
-    private static string BuildWishLink(MergedItem item) =>
-        DeepLink.BuildWish(item.Source.SubscribeId[..20], item.Wish.WishId);
+    private string BuildWishLink(MergedItem item) =>
+        links.BuildWish(item.Source.SubscribeId[..20], item.Wish.WishId);
 
     private static string DescribeChanges(WishPropertyType wishPropertyType)
     {

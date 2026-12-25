@@ -16,7 +16,7 @@ namespace WishlistBot.BotMessages;
 [AllowedListPositions(ListPosition.Friend)]
 [AllowedTypes(QueryParameterType.ReturnToFriends, QueryParameterType.SetListPageTo, QueryParameterType.ChangeWishSortOrder, QueryParameterType.ChangeWishSortProperty, QueryParameterType.WishFilterToggleUnclaimed)]
 [MessageFor(typeof(CompactListQuery))]
-public class CompactListMessage(ILogger logger) : ViewModelMessage<CompactListViewModel>(logger)
+public class CompactListMessage(ILogger logger, DeepLink links, MediaStorage media) : ViewModelMessage<CompactListViewModel>(logger)
 {
     /// <summary>Виши в таблице крупнее, чем строки остальных списков: 10 на страницу.</summary>
     public const int WishesPerPage = TextListMessageUtils.TableRowsPerPage;
@@ -77,7 +77,7 @@ public class CompactListMessage(ILogger logger) : ViewModelMessage<CompactListVi
 
         var page = TextListMessageUtils.ResolvePage(parameters, sortedWishes.Count, wishViewSettings, WishesPerPage);
         var wishesOnPage = sortedWishes.GetRange(page.FirstIndex, page.Count);
-        var emojiIds = MediaStorage.GetEmojiIds(wishesOnPage.Select(wish => wish.MediaKey));
+        var emojiIds = media.GetEmojiIds(wishesOnPage.Select(wish => wish.MediaKey));
         var rows = new List<CompactWishRow>(page.Count);
 
         foreach (var wish in wishesOnPage)
@@ -89,7 +89,7 @@ public class CompactListMessage(ILogger logger) : ViewModelMessage<CompactListVi
                 claimer = new CompactListMention("БРОНЬ", wish.Claimer.Tag, wish.Claimer.TelegramId);
             }
 
-            rows.Add(new CompactWishRow(wish.Name, wish.BuildLink(targetUser.SubscribeId), wish.PriceRange,
+            rows.Add(new CompactWishRow(wish.Name, links.BuildLink(wish, targetUser.SubscribeId), wish.PriceRange,
                 wish.IsPermanent, !string.IsNullOrEmpty(wish.Description), wish.Links.FirstOrDefault()?.Url,
                 wish.MediaKey is not null,
                 wish.MediaKey is null ? null : emojiIds.GetValueOrDefault(wish.MediaKey), claimer));

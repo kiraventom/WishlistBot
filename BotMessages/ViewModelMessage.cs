@@ -17,7 +17,7 @@ namespace WishlistBot.BotMessages;
 /// </list>
 /// Так исключение в отрисовке уже не может уехать пользователю вместе с наполовину
 /// применёнными правками: экран собирается до отправки, а транзакцию апдейта закрывает
-/// <see cref="TelegramController"/> (см. PLAN-render-first.md).
+/// <see cref="UpdateHandler"/> (см. PLAN-render-first.md).
 /// </summary>
 public abstract class ViewModelMessage<TViewModel>(ILogger logger) : UserBotMessage(logger)
     where TViewModel : ViewModel
@@ -30,10 +30,8 @@ public abstract class ViewModelMessage<TViewModel>(ILogger logger) : UserBotMess
 
     protected sealed override async Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        View = await Collect(userContext, userId, parameters);
-
-        Keyboard.InitCommonParameters(parameters);
-
+        var view = await Collect(userContext, userId, parameters);
+        View = view with { CommonParameters = [.. parameters] };
         RenderScreen(View);
     }
 
@@ -52,6 +50,7 @@ public abstract class ViewModelMessage<TViewModel>(ILogger logger) : UserBotMess
     {
         Text = new MessageText();
         Keyboard.ResetButtons();
+        Keyboard.InitCommonParameters(viewModel.CommonParameters);
         AlertText = null;
         ToastText = null;
 

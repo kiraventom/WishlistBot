@@ -8,7 +8,7 @@ public class MediaStorageDesignTimeContextFactory : DesignTimeContextFactory<Med
     {
         var config = LoadConfig(args);
         var builder = new DbContextOptionsBuilder<MediaStorageContext>();
-        builder.UseSqlite(config.MediaStorageConnectionString);
+        MediaStorageContext.ConfigureOptions(builder, config);
 
         return new MediaStorageContext(builder.Options);
     }

@@ -10,7 +10,7 @@ namespace WishlistBot.BotMessages.Profile;
 
 [AllowedTypes(QueryParameterType.ShowHelp, QueryParameterType.ClearWishProperty)]
 [MessageFor(typeof(EditProfileQuery))]
-public class EditProfileMessage(ILogger logger) : BotMessage(logger)
+public class EditProfileMessage(ILogger logger, DeepLink links, TimeProvider clock) : BotMessage(logger)
 {
     private const string EditCaption = "Изменить";
     private const string DeleteCaption = "Удалить";
@@ -46,7 +46,7 @@ public class EditProfileMessage(ILogger logger) : BotMessage(logger)
             if (birthday.BirthDate is { } birthDate)
                 Text.Date(birthDate, "d", birthDate.ToString("dd.MM.yyyy")).Verbatim(" ");
             else
-                Text.Verbatim($"{RussianDate.DayMonth(birthday.InYear(DateTime.Now.Year))} ");
+                Text.Verbatim($"{RussianDate.DayMonth(birthday.InYear(clock.GetLocalNow().DateTime.Year))} ");
 
             Text.Button(EditCaption, Keyboard.AddTextButton<SetProfileBirthdayQuery>());
         }
@@ -80,7 +80,7 @@ public class EditProfileMessage(ILogger logger) : BotMessage(logger)
         // Ссылка на вишлист — та же строка, что в главном меню: подпись + кнопка,
         // которая копирует ссылку в буфер
         Text.Verbatim("Ссылка на вишлист: ");
-        Text.CopyButton("\U0001f517 Скопировать", sender.GetSubscribeLink());
+        Text.CopyButton("\U0001f517 Скопировать", links.GetSubscribeLink(sender));
 
         return Task.CompletedTask;
     }

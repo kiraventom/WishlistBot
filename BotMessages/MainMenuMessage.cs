@@ -13,7 +13,7 @@ namespace WishlistBot.BotMessages;
 
 [AllowedTypes(QueryParameterType.SetSettingsTo)]
 [MessageFor(typeof(MainMenuQuery))]
-public class MainMenuMessage(ILogger logger) : BotMessage(logger)
+public class MainMenuMessage(ILogger logger, DeepLink links) : BotMessage(logger)
 {
     protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -60,7 +60,7 @@ public class MainMenuMessage(ILogger logger) : BotMessage(logger)
             Keyboard.AddShareButton($"{linkEmoji} Отправить вишлист другу",
 $@"
 Мой вишлист в Вишлист БОТ:
-{user.GetSubscribeLink()}");
+{links.GetSubscribeLink(user)}");
         }
         else
             Keyboard.AddButton<MyFriendsQuery>($"{friendsEmoji} Друзья ({friendsCount})");
@@ -132,7 +132,7 @@ $@"
         Text.Divider();
         Text.Verbatim("Ссылка на вишлист: ");
 
-        Text.CopyButton($"{linkEmoji} Скопировать", user.GetSubscribeLink());
+        Text.CopyButton($"{linkEmoji} Скопировать", links.GetSubscribeLink(user));
 
         return Task.CompletedTask;
     }
