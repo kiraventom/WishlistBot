@@ -97,8 +97,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
         if (parameters.TryGetValue(DeepLink.ReturnToClaimsKey, out var claimsFlag) && claimsFlag == "1")
             queryParameters.Add(QueryParameter.ReturnToMyClaims);
 
-        SetQueryParams(user, queryParameters.ToArray());
-        await Sender.SendOrEdit(userContext, user.UserId, new ShowWishMessage(Logger));
+        await ShowWishFlow.Execute(userContext, user, new QueryParameterCollection(queryParameters), Logger, Sender);
         return true;
     }
 

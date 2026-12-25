@@ -1,8 +1,7 @@
 using Serilog;
 using WishlistBot.Queries;
 using WishlistBot.Queries.Friends;
-using WishlistBot.Notification;
-using WishlistBot.BotMessages.Notification;
+using WishlistBot.Actions.Commands;
 using WishlistBot.QueryParameters;
 using WishlistBot.Model.User;
 using Microsoft.EntityFrameworkCore;
@@ -39,7 +38,7 @@ public class AddFriendMessage(ILogger logger) : UserBotMessage(logger)
         }
         else
         {
-            await PerformAddFriend(Logger, userContext, sender, target);
+            await AddFriendCommand.Execute(userContext, sender, target);
 
             Text.Italic("Теперь вы друзья с ")
                 .InlineMention(target)
@@ -53,12 +52,5 @@ public class AddFriendMessage(ILogger logger) : UserBotMessage(logger)
                     new QueryParameter(QueryParameterType.UserId, target.UserId))
             .NewRow()
             .AddButton<MyFriendsQuery>("К друзьям");
-    }
-
-    public static Task PerformAddFriend(ILogger logger, UserContext userContext, UserModel user, UserModel friend)
-    {
-        FriendshipManager.AddFriend(userContext, user, friend);
-
-        return NotificationService.Instance.SendNewFriend(userContext, user, friend.UserId);
     }
 }

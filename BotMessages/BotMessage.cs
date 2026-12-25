@@ -1,4 +1,5 @@
 using Serilog;
+using Telegram.Bot.Types;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
@@ -103,14 +104,18 @@ public abstract class BotMessage(ILogger logger)
         if (_isInited)
             return;
 
-        // Уведомление живёт своей жизнью: оно не должно сбрасывать состояние экрана,
-        // в котором пользователь сейчас находится (ввод, параметры, разрешённые кнопки,
-        // страницы списков). Иначе одно уведомление ломает текущий экран.
-        var isNotification = this is INotificationMessage;
-
-        QueryParameterCollection parameters;
-        if (isNotification || !QueryParameterCollection.TryParse(user.QueryParams, out parameters))
+        // A notification has its own buttons and does not inherit the active screen parameters.
+        if (this is INotificationMessage || !QueryParameterCollection.TryParse(user.QueryParams, out var parameters))
             parameters = new QueryParameterCollection();
+
+        Prepare(userContext, user, parameters);
+        await InitInternal(userContext, user.UserId, parameters);
+        Complete(parameters);
+    }
+
+    internal void Prepare(UserContext userContext, UserModel user, QueryParameterCollection parameters)
+    {
+        var isNotification = this is INotificationMessage;
 
         if (!isNotification)
             user.BotState = BotState.Default;
@@ -122,14 +127,26 @@ public abstract class BotMessage(ILogger logger)
 
         if (parameters.Pop(QueryParameterType.ForceNewMessage))
             ForceNewMessage = true;
+    }
 
-        await InitInternal(userContext, user.UserId, parameters);
-
+    internal void Complete(QueryParameterCollection parameters)
+    {
         // Кнопки в тексте сериализуются при рендере. Такие экраны делают
         // снимок после разбора параметров, перед сборкой текста.
         Keyboard.InitCommonParameters(parameters);
         _queryParams = parameters.ToString();
         _isInited = true;
+    }
+
+    internal void ApplyDelivery(UserModel user, Message sent)
+    {
+        ApplyDeliveredState(user);
+
+        if (this is not INotificationMessage && sent is not null)
+        {
+            user.LastBotMessageId = sent.MessageId;
+            user.NotifiedSinceLastMessage = false;
+        }
     }
 
     public void ApplyDeliveredState(UserModel user)

@@ -30,11 +30,14 @@ public abstract class ViewModelMessage<TViewModel>(ILogger logger) : UserBotMess
 
     protected sealed override async Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
-        View = await Collect(userContext, userId, parameters);
+        RenderScreen(await Collect(userContext, userId, parameters), parameters);
+    }
 
+    internal void RenderScreen(TViewModel viewModel, QueryParameterCollection parameters)
+    {
+        View = viewModel;
         Keyboard.InitCommonParameters(parameters);
-
-        RenderScreen(View);
+        RenderScreen(viewModel);
     }
 
     /// <summary>

@@ -21,7 +21,7 @@ public static class TextListMessageUtils
     /// остаток за пределами страницы показывает строка «ещё N …» над ней и под ней
     /// (<see cref="AddRemainingRow"/>), листают кнопки клавиатуры.
     /// </summary>
-    public const int TableRowsPerPage = 10;
+    public const int TableRowsPerPage = ListPagination.TableRowsPerPage;
 
     /// <summary>Многоточие в строке-остатке: «ещё 3 друга…».</summary>
     private const string Ellipsis = "…";
@@ -56,7 +56,7 @@ public static class TextListMessageUtils
     /// (такое бывает у ссылок из уведомлений) — ведём на первую страницу, а не в минус.
     /// </summary>
     public static int GetPageIndex(int itemIndex, int itemsPerPage = ItemsPerPage) =>
-        Math.Max(itemIndex, 0) / itemsPerPage;
+        ListPagination.GetPageIndex(itemIndex, itemsPerPage);
 
     /// <summary>
     /// Кнопки листания и «Назад» для списка. Текст страницы собирает сам экран: с Rich Markdown

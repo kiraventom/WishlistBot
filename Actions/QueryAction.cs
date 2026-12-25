@@ -1,4 +1,3 @@
-using Telegram.Bot;
 using Serilog;
 using WishlistBot.Queries;
 using WishlistBot.BotMessages;
@@ -29,11 +28,19 @@ public class QueryAction<T>(ILogger logger, BotMessageSender sender, MessageFact
       var queryId = user.LastQueryId;
       user.LastQueryId = null;
 
-      // We must pass parameters through DB, because sometimes we have to send message not after query action, but after message (see WishMessagesListener)
-      user.QueryParams = parameters.ToString();
+      BotMessage message;
+      if (_query is ShowWishQuery)
+      {
+         message = await ShowWishFlow.Execute(userContext, user, parameters, Logger, Sender);
+      }
+      else
+      {
+         // Listeners need the parameters when a later message completes the action.
+         user.QueryParams = parameters.ToString();
 
-      var message = MessageFactory.Build(_query, userContext, queryId);
-      await Sender.SendOrEdit(userContext, user.UserId, message);
+         message = MessageFactory.Build(_query, userContext, queryId);
+         await Sender.SendOrEdit(userContext, user.UserId, message);
+      }
 
       // Отвечаем после сборки сообщения: экран может попросить короткий тост вместо пустого
       // ответа или модальный алерт с пояснением («Что это?»)
