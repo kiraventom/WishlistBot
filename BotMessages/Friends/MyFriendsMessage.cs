@@ -12,7 +12,7 @@ namespace WishlistBot.BotMessages.Friends;
 [AllowedListPositions(ListPosition.Friend)]
 [AllowedTypes(QueryParameterType.SetListPageTo)]
 [MessageFor(typeof(MyFriendsQuery))]
-public class MyFriendsMessage(ILogger logger) : UserBotMessage(logger)
+public class MyFriendsMessage(ILogger logger, DeepLink links, TimeProvider clock, AvatarPackService avatars) : UserBotMessage(logger)
 {
     /// <summary>Колонки таблицы: Друг | ДР | Виши.</summary>
     private const int ColumnsCount = 3;
@@ -25,7 +25,7 @@ public class MyFriendsMessage(ILogger logger) : UserBotMessage(logger)
             .Include(u => u.Friends).ThenInclude(f => f.Friend).ThenInclude(friend => friend.Wishes)
             .First(u => u.UserId == userId);
 
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         var friends = user.GetSortedFriends(today);
         var totalCount = friends.Count;
 
@@ -39,7 +39,7 @@ public class MyFriendsMessage(ILogger logger) : UserBotMessage(logger)
                 .LineBreak()
                 .Italic($"Пригласите друзей, прислав им ссылку на свой вишлист {downArrow}");
 
-            Keyboard.AddCopyTextButton($"{link} Ссылка на вишлист", user.GetSubscribeLink());
+            Keyboard.AddCopyTextButton($"{link} Ссылка на вишлист", links.GetSubscribeLink(user));
 
             Keyboard.NewRow();
         }
@@ -63,13 +63,13 @@ public class MyFriendsMessage(ILogger logger) : UserBotMessage(logger)
                     TextListMessageUtils.AddRemainingRow(table, RemainingCaption(page.FirstIndex), ColumnsCount);
 
                 // Аватарки — одним запросом на всю страницу (без сети: стикеры уже собраны)
-                var avatarIds = AvatarPackService.GetEmojiIds(
+                var avatarIds = avatars.GetEmojiIds(
                     friends.Skip(page.FirstIndex).Take(page.Count).Select(friend => friend.Friend.UserId));
 
                 for (var i = 0; i < page.Count; ++i)
                 {
                     var friend = friends[page.FirstIndex + i];
-                    FriendBirthdayLine.AppendRow(table, friend, avatarIds.GetValueOrDefault(friend.Friend.UserId));
+                    FriendBirthdayLine.AppendRow(table, links, friend, avatarIds.GetValueOrDefault(friend.Friend.UserId));
                 }
 
                 var remaining = totalCount - (page.FirstIndex + page.Count);

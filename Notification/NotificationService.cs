@@ -1,5 +1,4 @@
 using System.Globalization;
-using Serilog;
 using WishlistBot.Model.User;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,23 +11,8 @@ namespace WishlistBot.Notification;
 /// и ждёт, пока получатель освободится — рассылкой занимается
 /// <see cref="NotificationDispatchService"/>.
 /// </summary>
-public class NotificationService
+public sealed class NotificationService(TimeProvider clock)
 {
-    private bool _inited;
-
-    private ILogger _logger;
-
-    public static NotificationService Instance { get; } = new();
-
-    public void Init(ILogger logger)
-    {
-        if (_inited)
-            return;
-
-        _logger = logger;
-        _inited = true;
-    }
-
     public Task SendToFriends(NotificationModel notification, UserContext userContext)
     {
         var notificationSource = userContext.Users
@@ -96,7 +80,7 @@ public class NotificationService
     public void EnqueueBroadcastDelete(UserContext userContext, int broadcastId, IReadOnlyCollection<int> recepientIds) =>
         EnqueueBroadcastAction(userContext, PendingNotificationType.BroadcastDelete, broadcastId, recepientIds);
 
-    private static void EnqueueBroadcastAction(UserContext userContext, PendingNotificationType type, int broadcastId, IReadOnlyCollection<int> recepientIds)
+    private void EnqueueBroadcastAction(UserContext userContext, PendingNotificationType type, int broadcastId, IReadOnlyCollection<int> recepientIds)
     {
         if (recepientIds.Count == 0)
             return;
@@ -110,7 +94,7 @@ public class NotificationService
                 RecepientId = recepientId,
                 Type = type,
                 Payload = payload,
-                CreatedAt = DateTime.UtcNow,
+                CreatedAt = clock.GetUtcNow().UtcDateTime,
             });
         }
 
@@ -120,7 +104,7 @@ public class NotificationService
     /// <summary>
     /// Событие друзей: одна запись-источник и по строке очереди на каждого получателя.
     /// </summary>
-    private static void EnqueueNotification(UserContext userContext, NotificationModel notification, IReadOnlyCollection<int> recepientIds)
+    private void EnqueueNotification(UserContext userContext, NotificationModel notification, IReadOnlyCollection<int> recepientIds)
     {
         if (recepientIds.Count == 0)
             return;
@@ -135,21 +119,21 @@ public class NotificationService
                 RecepientId = recepientId,
                 Type = ToPendingType(notification.Type),
                 NotificationId = notification.NotificationId,
-                CreatedAt = DateTime.UtcNow,
+                CreatedAt = clock.GetUtcNow().UtcDateTime,
             });
         }
 
         userContext.SaveChanges();
     }
 
-    private static void EnqueuePending(UserContext userContext, int recepientId, PendingNotificationType type, string payload = null)
+    private void EnqueuePending(UserContext userContext, int recepientId, PendingNotificationType type, string payload = null)
     {
         userContext.PendingNotifications.Add(new PendingNotificationModel
         {
             RecepientId = recepientId,
             Type = type,
             Payload = payload,
-            CreatedAt = DateTime.UtcNow,
+            CreatedAt = clock.GetUtcNow().UtcDateTime,
         });
 
         userContext.SaveChanges();

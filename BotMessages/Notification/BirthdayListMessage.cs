@@ -11,7 +11,7 @@ namespace WishlistBot.BotMessages.Notification;
 /// <summary>
 /// Дайджест дней рождения друзей — приходит 1 и 15 числа, одной таблицей.
 /// </summary>
-public class BirthdayListMessage(ILogger logger, IReadOnlyList<FriendBirthday> friends) : BotMessage(logger), INotificationMessage
+public class BirthdayListMessage(ILogger logger, DeepLink links, IReadOnlyList<FriendBirthday> friends) : BotMessage(logger), INotificationMessage
 {
     protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -22,10 +22,10 @@ public class BirthdayListMessage(ILogger logger, IReadOnlyList<FriendBirthday> f
             FriendBirthdayLine.AddColumns(table);
 
             for (var i = 0; i < friends.Count; ++i)
-                FriendBirthdayLine.AppendRow(table, friends[i]);
+                FriendBirthdayLine.AppendRow(table, links, friends[i]);
         });
 
-        Text.AddNotificationsSettingsLink();
+        Text.AddNotificationsSettingsLink(links);
 
         Keyboard
             .AddButton<MyFriendsQuery>("К друзьям")

@@ -28,7 +28,7 @@ public static class FriendBirthdayLine
     /// Id стикера-аватарки (см. <c>AvatarPackService</c>). null — аватарки нет,
     /// в ячейке не рисуем ничего: пустой силуэт у половины списка был бы мусором.
     /// </param>
-    public static void AppendRow(TableBuilder table, FriendBirthday friend, string avatarEmojiId = null)
+    public static void AppendRow(TableBuilder table, DeepLink links, FriendBirthday friend, string avatarEmojiId = null)
     {
         table.Row(
             cell =>
@@ -39,7 +39,7 @@ public static class FriendBirthdayLine
                 if (!string.IsNullOrEmpty(avatarEmojiId))
                     cell.Verbatim(" ");
 
-                cell.InlineUrl(friend.Friend.FirstName, friend.Friend.BuildFriendLink());
+                cell.InlineUrl(friend.Friend.FirstName, links.BuildFriendLink(friend.Friend));
             },
             cell => AddBirthdayCell(cell, friend),
             cell =>
@@ -51,7 +51,7 @@ public static class FriendBirthdayLine
                     return;
                 }
 
-                cell.InlineUrl(friend.WishesCount.ToString(), friend.Friend.BuildWishlistLink());
+                cell.InlineUrl(friend.WishesCount.ToString(), links.BuildWishlistLink(friend.Friend));
             });
     }
 

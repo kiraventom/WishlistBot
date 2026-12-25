@@ -1,47 +1,40 @@
-using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
 using Serilog;
+using WishlistBot.BotMessages.Admin.Broadcasts;
 using WishlistBot.BotMessages.Notification;
 using WishlistBot.Model.User;
+using WishlistBot.Notification;
 using WishlistBot.Queries;
 using WishlistBot.Queries.Notification;
 
 namespace WishlistBot.BotMessages;
 
-/// <summary>
-/// Собирает экран по запросу. Соответствие «запрос → экран» объявлено атрибутом
-/// <see cref="MessageForAttribute"/> на самом экране и собирается один раз на старте,
-/// поэтому новый экран не требует правок в этом классе.
-/// </summary>
-public class MessageFactory(ILogger logger)
+/// <summary>Каждый показ получает новый экран, в том числе при повторном открытии внутри одного scope.</summary>
+public sealed class MessageFactory(IServiceProvider services, RouteCatalog catalog, ILogger logger, DeepLink links, TimeProvider clock)
 {
-   private static readonly Dictionary<Type, Func<ILogger, BotMessage>> _builders = BuildBuilders();
+    public T Create<T>() where T : BotMessage => services.GetRequiredService<T>();
 
-   public BotMessage Build(IQuery query, UserContext userContext, string queryId)
-   {
-      if (_builders.TryGetValue(query.GetType(), out var build))
-         return build(logger);
+    public BotMessage Build(IQuery query, UserContext userContext, string queryId)
+    {
+        if (query is WishlistCleanupSnoozeQuery)
+            return Cleanup(snooze: true);
 
-      logger.Error("Failed to find message for query [{queryId}]", queryId);
-      return new InvalidMessage(logger);
-   }
+        if (catalog.Messages.TryGetValue(query.GetType(), out var type))
+            return (BotMessage)services.GetRequiredService(type);
 
-   private static Dictionary<Type, Func<ILogger, BotMessage>> BuildBuilders()
-   {
-      var builders = new Dictionary<Type, Func<ILogger, BotMessage>>();
+        logger.Error("Failed to find message for query [{queryId}]", queryId);
+        return Create<InvalidMessage>();
+    }
 
-      foreach (var messageType in typeof(MessageFactory).Assembly.GetTypes())
-      {
-         if (messageType is not { IsClass: true, IsAbstract: false } || !messageType.IsSubclassOf(typeof(BotMessage)))
-            continue;
-
-         foreach (var queryType in messageType.GetCustomAttributes<MessageForAttribute>().Select(a => a.QueryType))
-            builders[queryType] = messageLogger => (BotMessage)Activator.CreateInstance(messageType, messageLogger);
-      }
-
-      // Единственный экран, которому нужен не только логгер: у напоминания о чистке
-      // кнопка «Напомнить завтра» открывает тот же экран с другим поведением
-      builders[typeof(WishlistCleanupSnoozeQuery)] = messageLogger => new WishlistCleanupMessage(messageLogger, snooze: true);
-
-      return builders;
-   }
+    public WishlistCleanupMessage Cleanup(bool snooze = false) => new(logger, links, clock, snooze);
+    public WishlistFillMessage Fill(WishlistHolidayKind kind) => new(logger, links, kind);
+    public BirthdayListMessage Birthdays(IReadOnlyList<FriendBirthday> friends) => new(logger, links, friends);
+    public MergedNotificationsMessage Merged(IReadOnlyList<PendingNotificationModel> events) => new(logger, links, events);
+    public NewFriendNotificationMessage NewFriend(int sourceId) => new(logger, links, clock, sourceId);
+    public NewWishNotificationMessage NewWish(NotificationModel notification) => new(logger, links, notification);
+    public EditWishNotificationMessage EditWish(NotificationModel notification) => new(logger, links, notification);
+    public DeleteWishNotificationMessage DeleteWish(NotificationModel notification) => new(logger, links, notification);
+    public WishPermanentNotificationMessage WishPermanent(NotificationModel notification) => new(logger, links, notification);
+    public FinishAddBroadcastMessage FinishAddBroadcast(BroadcastModel broadcast) => new(logger, broadcast);
+    public BroadcastNotificationMessage Broadcast(int broadcastId) => new(logger, broadcastId);
 }

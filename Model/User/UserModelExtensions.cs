@@ -2,7 +2,7 @@ namespace WishlistBot.Model.User;
 
 public static class UserModelExtensions
 {
-    public static T GetOrCreateViewerTarget<T>(this UserModel userModel, int targetId) where T : IViewerTarget, new() => ViewerTargetBuilder.Instance.GetOrCreateViewerTarget<T>(userModel, targetId);
+    public static T GetOrCreateViewerTarget<T>(this UserModel userModel, int targetId) where T : IViewerTarget, new() => ViewerTargetBuilder.GetOrCreateViewerTarget<T>(userModel, targetId);
 
     public static IOrderedEnumerable<WishModel> GetSortedWishes(this UserModel userModel, WishViewSettingsModel viewSettings)
     {
@@ -56,10 +56,8 @@ public static class UserModelExtensions
     /// виша, затем его имя, затем порядок виша в вишлисте. Тот же порядок нужен экрану виша
     /// — по нему считаются стрелки «предыдущий/следующий» и страница возврата.
     /// </summary>
-    public static List<WishModel> GetSortedClaimedWishes(this UserModel userModel)
+    public static List<WishModel> GetSortedClaimedWishes(this UserModel userModel, DateOnly today)
     {
-        var today = DateOnly.FromDateTime(DateTime.Now);
-
         // Брони постоянных вишей в базе остаются, но в «Моих бронях» не показываются
         return userModel.ClaimedWishes
             .Where(wish => wish.HasVisibleClaim)
@@ -74,10 +72,8 @@ public static class UserModelExtensions
     /// стрелки и «Назад» должны вести к соседям. Порядок — тот же, что у
     /// <see cref="GetSortedClaimedWishes"/>.
     /// </summary>
-    public static int GetClaimSlot(this UserModel userModel, WishModel wish)
+    public static int GetClaimSlot(this UserModel userModel, WishModel wish, DateOnly today)
     {
-        var today = DateOnly.FromDateTime(DateTime.Now);
-
         // Виш добавляем в конец перед сортировкой: OrderBy устойчив, так что равные ключи
         // (например, два виша одного владельца) не переставят друг друга
         var ordered = userModel.ClaimedWishes
@@ -94,18 +90,4 @@ public static class UserModelExtensions
             .OrderBy(wish => BirthdayUtils.GetNextBirthdayOrMax(wish.Owner, today))
             .ThenBy(wish => wish.Owner.FirstName)
             .ThenBy(wish => wish.Order);
-
-    public static string GetSubscribeLink(this UserModel userModel) => $"https://t.me/{Config.Instance.Username}?start={userModel.SubscribeId}";
-
-    /// <summary>
-    /// Ссылка на профиль пользователя внутри бота (списки друзей, броней и т.п. рендерятся ссылками).
-    /// </summary>
-    public static string BuildFriendLink(this UserModel userModel) =>
-        DeepLink.BuildFriend(userModel.SubscribeId[..20]);
-
-    /// <summary>Ссылка сразу на вишлист пользователя.</summary>
-    public static string BuildWishlistLink(this UserModel userModel) =>
-        DeepLink.BuildWishlist(userModel.SubscribeId[..20]);
 }
-
-

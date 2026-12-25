@@ -17,19 +17,27 @@ public static class BirthdayNotificationService
 
     public const int DaysAhead = 30;
 
-    public static List<BirthdayDigest> BuildDigests(UserContext userContext, DateOnly today)
-    {
-        var users = userContext.Users
+    public static List<BirthdayDigest> BuildDigests(UserContext userContext, DateOnly today) =>
+        BuildDigests(Candidates(userContext).ToList(), today, CancellationToken.None);
+
+    internal static async Task<List<BirthdayDigest>> BuildDigestsAsync(
+        UserContext userContext, DateOnly today, CancellationToken cancellationToken) =>
+        BuildDigests(await Candidates(userContext).ToListAsync(cancellationToken), today, cancellationToken);
+
+    private static IQueryable<UserModel> Candidates(UserContext userContext) =>
+        userContext.Users
             .Include(u => u.Settings)
             .Include(u => u.Friends).ThenInclude(f => f.Friend).ThenInclude(friend => friend.Profile)
             .Include(u => u.Friends).ThenInclude(f => f.Friend).ThenInclude(friend => friend.Wishes)
-            .Where(u => u.Settings.BirthdayNotifications)
-            .ToList();
+            .Where(u => u.Settings.BirthdayNotifications);
 
+    private static List<BirthdayDigest> BuildDigests(List<UserModel> users, DateOnly today, CancellationToken cancellationToken)
+    {
         var digests = new List<BirthdayDigest>();
 
         foreach (var user in users)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var friends = BirthdayUtils.SortByUpcomingBirthday(user.Friends.Select(f => f.Friend), today)
                 .Where(friend => friend.DaysUntil is { } daysUntil && daysUntil <= DaysAhead)
                 .ToList();

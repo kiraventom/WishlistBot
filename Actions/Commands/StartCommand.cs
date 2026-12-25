@@ -1,4 +1,3 @@
-using Telegram.Bot;
 using Serilog;
 using WishlistBot.BotMessages;
 using WishlistBot.BotMessages.Friends;
@@ -8,15 +7,15 @@ using WishlistBot.BotMessages.Admin.Users;
 using WishlistBot.BotMessages.Admin.Broadcasts;
 using WishlistBot.BotMessages.Settings;
 using WishlistBot.BotMessages.Profile;
-using WishlistBot.BotMessages.Notification;
 
 namespace WishlistBot.Actions.Commands;
 
-public class StartCommand(ILogger logger, BotMessageSender sender) : Command(logger, sender)
+public class StartCommand(ILogger logger, IScreenSender sender, MessageFactory messages) : Command(logger, sender)
 {
-    public override string Name => "/start";
+    public const string CommandName = "/start";
+    public override string Name => CommandName;
 
-    public override async Task ExecuteAsync(UserContext userContext, UserModel user, string actionText)
+    public override async Task ExecuteAsync(UserContext userContext, UserModel user, string actionText, CancellationToken cancellationToken = default)
     {
         user.QueryParams = null;
 
@@ -25,7 +24,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
 
         if (TryParseInviteLink(actionText, out var subscribeId))
         {
-            await HandleInviteLink(userContext, user, subscribeId);
+            await HandleInviteLink(userContext, user, subscribeId, cancellationToken);
             return;
         }
 
@@ -33,14 +32,14 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
         {
             var handled = kind switch
             {
-                DeepLink.Kind.Wish => await HandleWishLink(userContext, user, parameters),
-                DeepLink.Kind.Friend => await HandleFriendLink(userContext, user, parameters),
-                DeepLink.Kind.Wishlist => await HandleWishlistLink(userContext, user, parameters),
-                DeepLink.Kind.Broadcast => await HandleBroadcastLink(userContext, user, parameters),
-                DeepLink.Kind.AdminUser => await HandleAdminUserLink(userContext, user, parameters),
-                DeepLink.Kind.Settings => await HandleSettingsLink(userContext, user, parameters),
-                DeepLink.Kind.Profile => await HandleProfileLink(userContext, user),
-                DeepLink.Kind.CleanupSnooze => await HandleCleanupSnoozeLink(userContext, user),
+                DeepLink.Kind.Wish => await HandleWishLink(userContext, user, parameters, cancellationToken),
+                DeepLink.Kind.Friend => await HandleFriendLink(userContext, user, parameters, cancellationToken),
+                DeepLink.Kind.Wishlist => await HandleWishlistLink(userContext, user, parameters, cancellationToken),
+                DeepLink.Kind.Broadcast => await HandleBroadcastLink(userContext, user, parameters, cancellationToken),
+                DeepLink.Kind.AdminUser => await HandleAdminUserLink(userContext, user, parameters, cancellationToken),
+                DeepLink.Kind.Settings => await HandleSettingsLink(userContext, user, parameters, cancellationToken),
+                DeepLink.Kind.Profile => await HandleProfileLink(userContext, user, cancellationToken),
+                DeepLink.Kind.CleanupSnooze => await HandleCleanupSnoozeLink(userContext, user, cancellationToken),
                 _ => false,
             };
 
@@ -48,33 +47,33 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
                 return;
         }
 
-        await Sender.SendOrEdit(userContext, user.UserId, new MainMenuMessage(Logger), forceNewMessage: true);
+        await Sender.SendOrEdit(userContext, user.UserId, messages.Create<MainMenuMessage>(), forceNewMessage: true, cancellationToken: cancellationToken);
     }
 
     public override bool ShouldCleanup(string actionText) =>
         !TryParseInviteLink(actionText, out _) && DeepLink.TryParse(actionText, out _, out _);
 
-    private async Task HandleInviteLink(UserContext userContext, UserModel user, string subscribeId)
+    private async Task HandleInviteLink(UserContext userContext, UserModel user, string subscribeId, CancellationToken cancellationToken)
     {
         var userToAddAsFriend = userContext.Users.FirstOrDefault(u => u.SubscribeId == subscribeId);
 
         if (userToAddAsFriend is null)
         {
-            await Sender.SendOrEdit(userContext, user.UserId, new FailFriendLinkMessage(Logger), forceNewMessage: true);
+            await Sender.SendOrEdit(userContext, user.UserId, messages.Create<FailFriendLinkMessage>(), forceNewMessage: true, cancellationToken: cancellationToken);
             return;
         }
 
         if (userToAddAsFriend == user)
         {
-            await Sender.SendOrEdit(userContext, user.UserId, new MainMenuMessage(Logger), forceNewMessage: true);
+            await Sender.SendOrEdit(userContext, user.UserId, messages.Create<MainMenuMessage>(), forceNewMessage: true, cancellationToken: cancellationToken);
             return;
         }
 
         SetQueryParams(user, new QueryParameter(QueryParameterType.UserId, userToAddAsFriend.UserId));
-        await Sender.SendOrEdit(userContext, user.UserId, new AddFriendMessage(Logger), forceNewMessage: true);
+        await Sender.SendOrEdit(userContext, user.UserId, messages.Create<AddFriendMessage>(), forceNewMessage: true, cancellationToken: cancellationToken);
     }
 
-    private async Task<bool> HandleWishLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters)
+    private async Task<bool> HandleWishLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
     {
         if (!parameters.TryGetValue(DeepLink.UserKey, out var userSubscribeId)
             || !parameters.TryGetValue(DeepLink.WishIdKey, out var wishIdStr)
@@ -98,11 +97,11 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
             queryParameters.Add(QueryParameter.ReturnToMyClaims);
 
         SetQueryParams(user, queryParameters.ToArray());
-        await Sender.SendOrEdit(userContext, user.UserId, new ShowWishMessage(Logger));
+        await Sender.SendOrEdit(userContext, user.UserId, messages.Create<ShowWishMessage>(), cancellationToken: cancellationToken);
         return true;
     }
 
-    private async Task<bool> HandleFriendLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters)
+    private async Task<bool> HandleFriendLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
     {
         if (!parameters.TryGetValue(DeepLink.UserKey, out var friendSubscribeId))
             return false;
@@ -112,11 +111,11 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
             return false;
 
         SetQueryParams(user, new QueryParameter(QueryParameterType.UserId, friend.UserId));
-        await Sender.SendOrEdit(userContext, user.UserId, new FriendMessage(Logger));
+        await Sender.SendOrEdit(userContext, user.UserId, messages.Create<FriendMessage>(), cancellationToken: cancellationToken);
         return true;
     }
 
-    private async Task<bool> HandleWishlistLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters)
+    private async Task<bool> HandleWishlistLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
     {
         if (!parameters.TryGetValue(DeepLink.UserKey, out var wishlistOwnerSubscribeId))
             return false;
@@ -130,11 +129,11 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
             new QueryParameter(QueryParameterType.UserId, wishlistOwner.UserId),
             QueryParameter.ReturnToFriends);
 
-        await Sender.SendOrEdit(userContext, user.UserId, new CompactListMessage(Logger));
+        await Sender.SendOrEdit(userContext, user.UserId, messages.Create<CompactListMessage>(), cancellationToken: cancellationToken);
         return true;
     }
 
-    private async Task<bool> HandleBroadcastLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters)
+    private async Task<bool> HandleBroadcastLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
     {
         if (!parameters.TryGetValue(DeepLink.BroadcastIdKey, out var broadcastIdStr)
             || !int.TryParse(broadcastIdStr, out var broadcastId))
@@ -149,11 +148,11 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
         }
 
         SetQueryParams(user, new QueryParameter(QueryParameterType.SetBroadcastTo, broadcastId));
-        await Sender.SendOrEdit(userContext, user.UserId, new BroadcastMessage(Logger));
+        await Sender.SendOrEdit(userContext, user.UserId, messages.Create<BroadcastMessage>(), cancellationToken: cancellationToken);
         return true;
     }
 
-    private async Task<bool> HandleAdminUserLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters)
+    private async Task<bool> HandleAdminUserLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
     {
         if (!parameters.TryGetValue(DeepLink.UserKey, out var userIdStr)
             || !int.TryParse(userIdStr, out var userId))
@@ -168,11 +167,11 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
         }
 
         SetQueryParams(user, new QueryParameter(QueryParameterType.UserId, userId));
-        await Sender.SendOrEdit(userContext, user.UserId, new UserMessage(Logger));
+        await Sender.SendOrEdit(userContext, user.UserId, messages.Create<UserMessage>(), cancellationToken: cancellationToken);
         return true;
     }
 
-    private async Task<bool> HandleSettingsLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters)
+    private async Task<bool> HandleSettingsLink(UserContext userContext, UserModel user, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
     {
         // Ссылка с параметром — это нажатие на тумблер: экран откроется уже с новым значением
         if (parameters.TryGetValue(DeepLink.SettingsKey, out var settingsValue)
@@ -181,7 +180,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
             SetQueryParams(user, new QueryParameter(QueryParameterType.SetSettingsTo, newSettings));
         }
 
-        await Sender.SendOrEdit(userContext, user.UserId, new SettingsMessage(Logger));
+        await Sender.SendOrEdit(userContext, user.UserId, messages.Create<SettingsMessage>(), cancellationToken: cancellationToken);
         return true;
     }
 
@@ -189,15 +188,15 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
     /// «Напомнить завтра» из напоминания о чистке: откладываем и рисуем напоминание
     /// заново — там уже не будет ссылки на отсрочку, зато появится тост.
     /// </summary>
-    private async Task<bool> HandleCleanupSnoozeLink(UserContext userContext, UserModel user)
+    private async Task<bool> HandleCleanupSnoozeLink(UserContext userContext, UserModel user, CancellationToken cancellationToken)
     {
-        await Sender.SendOrEdit(userContext, user.UserId, new WishlistCleanupMessage(Logger, snooze: true), forceNewMessage: true);
+        await Sender.SendOrEdit(userContext, user.UserId, messages.Cleanup(snooze: true), forceNewMessage: true, cancellationToken: cancellationToken);
         return true;
     }
 
-    private async Task<bool> HandleProfileLink(UserContext userContext, UserModel user)
+    private async Task<bool> HandleProfileLink(UserContext userContext, UserModel user, CancellationToken cancellationToken)
     {
-        await Sender.SendOrEdit(userContext, user.UserId, new EditProfileMessage(Logger));
+        await Sender.SendOrEdit(userContext, user.UserId, messages.Create<EditProfileMessage>(), cancellationToken: cancellationToken);
         return true;
     }
 

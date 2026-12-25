@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using WishlistBot.Media;
 
 namespace WishlistBot.Model.User;
 
@@ -22,33 +21,41 @@ public class UserContext : DbContext
     public DbSet<WishEmojiPackModel> EmojiPacks { get; set; }
     public DbSet<WishEmojiAvatarModel> Avatars { get; set; }
 
-    public UserContext(DbContextOptions<UserContext> options) : base(options)
+    private readonly TimeProvider _clock;
+    private readonly HashSet<string> _releasedMediaKeys = [];
+
+    public UserContext(DbContextOptions<UserContext> options, TimeProvider clock = null) : base(options)
     {
+        _clock = clock ?? TimeProvider.System;
     }
 
-    /// <summary>
-    /// Удаление виша или выброс черновика освобождает ключ картинки. Собираем такие ключи
-    /// здесь и после коммита апдейта проверяем, не ссылается ли на них кто-то ещё:
-    /// внутри транзакции удалённые строки ещё видны, и проверка соврала бы.
-    /// </summary>
-    public override int SaveChanges()
-    {
-        // Черновик, отвязанный от пользователя (CurrentWish = null), становится Deleted
-        // только после DetectChanges — без него освобождённые ключи потеряются
-        ChangeTracker.DetectChanges();
+    /// <summary>Ключи для проверки после коммита этой транзакции.</summary>
+    internal IEnumerable<string> ReleasedMediaKeys => _releasedMediaKeys;
 
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        PrepareChanges();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        PrepareChanges();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void PrepareChanges()
+    {
+        // Отвязанный черновик становится Deleted только после DetectChanges.
+        ChangeTracker.DetectChanges();
         var releasedMediaKeys = ChangeTracker.Entries<WishModel>()
             .Where(entry => entry.State == EntityState.Deleted)
             .Select(entry => entry.Entity.MediaKey)
             .Concat(ChangeTracker.Entries<WishDraftModel>()
                 .Where(entry => entry.State == EntityState.Deleted)
                 .Select(entry => entry.Entity.MediaKey));
-
-        MediaStorage.ReleaseLater(releasedMediaKeys);
-
+        _releasedMediaKeys.UnionWith(releasedMediaKeys.Where(key => !string.IsNullOrEmpty(key)));
         AssignCreationDates();
-
-        return base.SaveChanges();
     }
 
     /// <summary>
@@ -59,7 +66,7 @@ public class UserContext : DbContext
     /// </summary>
     private void AssignCreationDates()
     {
-        var now = DateTime.UtcNow;
+        var now = _clock.GetUtcNow().UtcDateTime;
 
         foreach (var entry in ChangeTracker.Entries())
         {
@@ -84,13 +91,8 @@ public class UserContext : DbContext
         }
     }
 
-    public static UserContext Create()
-    {
-        var builder = new DbContextOptionsBuilder<UserContext>();
-        builder.UseSqlite(Config.Instance.UserConnectionString);
-
-        return new UserContext(builder.Options);
-    }
+    internal static void ConfigureOptions(DbContextOptionsBuilder builder, Config config) =>
+        builder.UseSqlite(config.UserConnectionString);
 
     public UserModel GetOrAddUser(long telegramId, string firstName, string username)
     {
@@ -129,7 +131,7 @@ public class UserContext : DbContext
 
         // Имя и тэг только что пришли с апдейтом — значит, они свежие: суточной сверке
         // (ProfileSyncService) этого человека спрашивать незачем
-        userModel.ProfileCheckedAt = DateTime.UtcNow;
+        userModel.ProfileCheckedAt = _clock.GetUtcNow().UtcDateTime;
 
         if (userModel.Settings is null)
             userModel.Settings = new SettingsModel()
@@ -155,7 +157,7 @@ public class UserContext : DbContext
             userModel.WishlistFillState = new WishlistFillStateModel();
 
         if (userModel.EmojiPack is null)
-            userModel.EmojiPack = new WishEmojiPackModel() { CreatedAt = DateTime.UtcNow };
+            userModel.EmojiPack = new WishEmojiPackModel() { CreatedAt = _clock.GetUtcNow().UtcDateTime };
 
         if (userModel.Avatar is null)
             userModel.Avatar = new WishEmojiAvatarModel();

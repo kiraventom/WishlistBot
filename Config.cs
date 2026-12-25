@@ -6,8 +6,6 @@ namespace WishlistBot;
 [method: JsonConstructor]
 public class Config(string token, string username, string userConnectionString, string mediaStorageConnectionString, long storageChannelId)
 {
-    public static Config Instance { get; private set; }
-
     /// <summary>
     /// Telegram bot token. Received from <a href="https://t.me/BotFather">BotFather</a>
     /// </summary>
@@ -37,20 +35,19 @@ public class Config(string token, string username, string userConnectionString, 
     /// </summary>
     public long StorageChannelId { get; } = storageChannelId;
 
-    public static Config Load(string filepath)
+    public static Config Read(string filepath)
     {
-        if (Instance is not null)
-            return Instance;
+        using var configFile = File.OpenRead(filepath);
+        return JsonSerializer.Deserialize<Config>(configFile, CommonOptions.Json)
+            ?? throw new JsonException("Configuration is empty.");
+    }
 
-        try
+    internal void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Token) || string.IsNullOrWhiteSpace(Username)
+            || string.IsNullOrWhiteSpace(UserConnectionString) || string.IsNullOrWhiteSpace(MediaStorageConnectionString))
         {
-            using var configFile = File.OpenRead(filepath);
-            Instance = JsonSerializer.Deserialize<Config>(configFile, CommonOptions.Json);
+            throw new InvalidOperationException("Token, Username, UserConnectionString and MediaStorageConnectionString are required.");
         }
-        catch (Exception)
-        {
-        }
-
-        return Instance;
     }
 }

@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Serilog;
+using Microsoft.Extensions.Logging;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
@@ -21,7 +21,10 @@ namespace WishlistBot.Media;
 /// (и на старте) идём <c>getUserProfilePhotos</c> и сравниваем <c>file_unique_id</c>
 /// с тем, из которого собран стикер. Если аватарки нет — ничего не рисуем.
 /// </summary>
-public class AvatarPackService
+public class AvatarPackService(
+    ILogger<AvatarPackService> logger, ITelegramBotClient client, Config config, TimeProvider clock,
+    IDbContextFactory<UserContext> usersFactory, IDbContextFactory<MediaStorageContext> mediaFactory,
+    EmojiPackState state)
 {
     /// <summary>
     /// Запасной эмодзи стикера. Telegram требует хотя бы один — он же показывается
@@ -32,25 +35,9 @@ public class AvatarPackService
     /// <summary>Как часто спрашиваем Telegram про аватарку.</summary>
     public static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(24);
 
-    private bool _inited;
-    private ILogger _logger;
-    private ITelegramBotClient _client;
-
-    public static AvatarPackService Instance { get; } = new();
-
-    public void Init(ILogger logger, ITelegramBotClient client)
-    {
-        if (_inited)
-            return;
-
-        _logger = logger;
-        _client = client;
-        _inited = true;
-    }
-
     /// <summary>Имя набора аватарки: <c>a&lt;id в hex&gt;_by_&lt;bot_username&gt;</c>.</summary>
-    public static string BuildSetName(long telegramId) =>
-        $"a{telegramId:x}_by_{Config.Instance.Username}";
+    public string BuildSetName(long telegramId) =>
+        $"a{telegramId:x}_by_{config.Username}";
 
     /// <summary>
     /// Ключ аватарки в медиа-хранилище: по нему экран профиля вставляет картинку блоком,
@@ -59,11 +46,11 @@ public class AvatarPackService
     public static string BuildMediaKey(long telegramId) => $"avatar:{telegramId}";
 
     /// <summary>Id стикеров-аватарок для экранов: один запрос на страницу списка.</summary>
-    public static Dictionary<int, string> GetEmojiIds(IEnumerable<int> userIds)
+    public Dictionary<int, string> GetEmojiIds(IEnumerable<int> userIds)
     {
         var result = new Dictionary<int, string>();
 
-        if (!EmojiPackService.Instance.Enabled)
+        if (!state.Enabled)
             return result;
 
         var ids = userIds.Distinct().ToList();
@@ -71,7 +58,7 @@ public class AvatarPackService
         if (ids.Count == 0)
             return result;
 
-        using var userContext = UserContext.Create();
+        using var userContext = usersFactory.CreateDbContext();
 
         var avatars = userContext.Avatars
             .Where(avatar => avatar.CustomEmojiId != null && ids.Contains(avatar.UserId))
@@ -85,9 +72,9 @@ public class AvatarPackService
     }
 
     /// <summary>Есть ли у пользователя собранная аватарка (для блока картинки в профиле).</summary>
-    public static bool HasAvatar(int userId)
+    public bool HasAvatar(int userId)
     {
-        using var userContext = UserContext.Create();
+        using var userContext = usersFactory.CreateDbContext();
 
         return userContext.Avatars.Any(avatar => avatar.UserId == userId && avatar.CustomEmojiId != null);
     }
@@ -96,46 +83,46 @@ public class AvatarPackService
     /// Сверяет аватарки с Telegram: берёт пользователей, которых давно не проверяли,
     /// и обновляет стикеры. Возвращает, сколько проверили.
     /// </summary>
-    public async Task<int> SyncAsync(int batchSize)
+    public async Task<int> SyncAsync(int batchSize, CancellationToken cancellationToken = default)
     {
-        if (!_inited || _client is null || !EmojiPackService.Instance.Enabled)
+        if (!state.Enabled)
             return 0;
 
-        var cutoff = DateTime.UtcNow - RefreshInterval;
+        var cutoff = clock.GetUtcNow().UtcDateTime - RefreshInterval;
 
         List<(int UserId, long TelegramId, string FirstName)> users;
 
-        using (var userContext = UserContext.Create())
+        using (var userContext = usersFactory.CreateDbContext())
         {
-            users = userContext.Users
+            users = (await userContext.Users
                 .Include(u => u.Avatar)
                 .Where(u => u.Avatar == null || u.Avatar.CheckedAt == null || u.Avatar.CheckedAt < cutoff)
                 .OrderBy(u => u.Avatar.CheckedAt ?? DateTime.MinValue)
                 .Take(batchSize)
                 .Select(u => new { u.UserId, u.TelegramId, u.FirstName })
-                .ToList()
+                .ToListAsync(cancellationToken))
                 .Select(u => (u.UserId, u.TelegramId, u.FirstName))
                 .ToList();
         }
 
         foreach (var (userId, telegramId, firstName) in users)
-            await SyncUserAsync(userId, telegramId, firstName);
+            await SyncUserAsync(userId, telegramId, firstName, cancellationToken);
 
         return users.Count;
     }
 
-    private async Task SyncUserAsync(int userId, long telegramId, string firstName)
+    private async Task SyncUserAsync(int userId, long telegramId, string firstName, CancellationToken cancellationToken = default)
     {
         UserProfilePhotos photos;
 
         try
         {
-            photos = await _client.GetUserProfilePhotos(telegramId, limit: 1);
+            photos = await client.GetUserProfilePhotos(telegramId, limit: 1, cancellationToken: cancellationToken);
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
             // Пользователь мог запретить доступ или удалить аккаунт: просто попробуем позже
-            _logger?.Warning("Failed to read profile photos of [{userId}]: {error}", userId, e.Message);
+            logger.LogWarning("Failed to read profile photos of [{userId}]: {error}", userId, e.Message);
             TouchCheckedAt(userId);
             return;
         }
@@ -145,7 +132,7 @@ public class AvatarPackService
         if (photo is null)
         {
             // Аватарки нет — и рисовать нечего: чистим стикер и блоб
-            await ClearAsync(userId, telegramId);
+            await ClearAsync(userId, telegramId, cancellationToken);
             return;
         }
 
@@ -159,7 +146,7 @@ public class AvatarPackService
 
         try
         {
-            var data = await DownloadAsync(photo.FileId);
+            var data = await DownloadAsync(photo.FileId, cancellationToken);
 
             if (data is null)
             {
@@ -172,7 +159,7 @@ public class AvatarPackService
 
             if (blob is null)
             {
-                _logger?.Warning("Avatar of [{userId}] is not a picture, skipped", userId);
+                logger.LogWarning("Avatar of [{userId}] is not a picture, skipped", userId);
                 TouchCheckedAt(userId);
                 return;
             }
@@ -182,7 +169,7 @@ public class AvatarPackService
 
             if (thumbnail is null)
             {
-                _logger?.Warning("Avatar of [{userId}] is too small for a thumbnail ({width}×{height})",
+                logger.LogWarning("Avatar of [{userId}] is too small for a thumbnail ({width}×{height})",
                     userId, blob.Width, blob.Height);
                 TouchCheckedAt(userId);
                 return;
@@ -190,7 +177,7 @@ public class AvatarPackService
 
             SaveBlob(telegramId, blob.Data);
 
-            var (emojiId, stickerFileId, setName) = await UploadAsync(userId, telegramId, firstName, thumbnail, stored);
+            var (emojiId, stickerFileId, setName) = await UploadAsync(userId, telegramId, firstName, thumbnail, stored, cancellationToken);
 
             if (emojiId is null)
             {
@@ -200,43 +187,43 @@ public class AvatarPackService
 
             SaveAvatar(userId, setName, emojiId, stickerFileId, photo.FileUniqueId);
 
-            _logger?.Information("Avatar of [{userId}] is made: emoji [{emojiId}] in '{setName}'",
+            logger.LogInformation("Avatar of [{userId}] is made: emoji [{emojiId}] in '{setName}'",
                 userId, emojiId, setName);
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger?.Warning("Failed to update avatar of [{userId}]: {error}", userId, e.Message);
+            logger.LogWarning("Failed to update avatar of [{userId}]: {error}", userId, e.Message);
             TouchCheckedAt(userId);
         }
     }
 
     /// <summary>Кладёт или заменяет единственный стикер в наборе аватарки.</summary>
     private async Task<(string EmojiId, string FileId, string SetName)> UploadAsync(
-        int userId, long telegramId, string firstName, byte[] thumbnail, WishEmojiAvatarModel stored)
+        int userId, long telegramId, string firstName, byte[] thumbnail, WishEmojiAvatarModel stored, CancellationToken cancellationToken = default)
     {
         var setName = stored?.SetName ?? BuildSetName(telegramId);
 
         using var stream = new MemoryStream(thumbnail);
-        var uploaded = await _client.UploadStickerFile(
+        var uploaded = await client.UploadStickerFile(
             userId: telegramId,
             sticker: new InputFileStream(stream, "avatar.webp"),
-            stickerFormat: StickerFormat.Static);
+            stickerFormat: StickerFormat.Static, cancellationToken: cancellationToken);
 
         var sticker = new InputSticker(
             InputFile.FromFileId(uploaded.FileId),
             StickerFormat.Static,
             [FallbackEmoji]);
 
-        var existing = await TryGetSetAsync(setName);
+        var existing = await TryGetSetAsync(setName, cancellationToken);
 
         if (existing is null)
         {
-            await _client.CreateNewStickerSet(
+            await client.CreateNewStickerSet(
                 userId: telegramId,
                 name: setName,
                 title: $"Аватарка: {firstName}",
                 stickers: [sticker],
-                stickerType: StickerType.CustomEmoji);
+                stickerType: StickerType.CustomEmoji, cancellationToken: cancellationToken);
         }
         else
         {
@@ -246,38 +233,38 @@ public class AvatarPackService
             var old = existing.Stickers.FirstOrDefault();
 
             if (old is null)
-                await _client.AddStickerToSet(telegramId, setName, sticker);
+                await client.AddStickerToSet(telegramId, setName, sticker, cancellationToken: cancellationToken);
             else
-                await _client.ReplaceStickerInSet(telegramId, setName, old.FileId, sticker);
+                await client.ReplaceStickerInSet(telegramId, setName, old.FileId, sticker, cancellationToken: cancellationToken);
         }
 
-        var set = await TryGetSetAsync(setName);
+        var set = await TryGetSetAsync(setName, cancellationToken);
         var added = set?.Stickers.FirstOrDefault(s => s.CustomEmojiId is not null);
 
         if (added is null)
         {
-            _logger?.Warning("Telegram did not return the avatar sticker of [{userId}]", userId);
+            logger.LogWarning("Telegram did not return the avatar sticker of [{userId}]", userId);
             return (null, null, setName);
         }
 
         return (added.CustomEmojiId, added.FileId, setName);
     }
 
-    private async Task<byte[]> DownloadAsync(string fileId)
+    private async Task<byte[]> DownloadAsync(string fileId, CancellationToken cancellationToken = default)
     {
-        var file = await _client.GetFile(fileId);
+        var file = await client.GetFile(fileId, cancellationToken: cancellationToken);
 
         if (file.FilePath is null)
             return null;
 
         using var stream = new MemoryStream();
-        await _client.DownloadFile(file.FilePath, stream);
+        await client.DownloadFile(file.FilePath, stream, cancellationToken: cancellationToken);
 
         return stream.ToArray();
     }
 
     /// <summary>Аватарки больше нет: убираем набор и блоб, в списках ничего не рисуем.</summary>
-    private async Task ClearAsync(int userId, long telegramId)
+    private async Task ClearAsync(int userId, long telegramId, CancellationToken cancellationToken = default)
     {
         var stored = GetStored(userId);
 
@@ -285,15 +272,15 @@ public class AvatarPackService
         {
             try
             {
-                await _client.DeleteStickerSet(stored.SetName);
+                await client.DeleteStickerSet(stored.SetName, cancellationToken: cancellationToken);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger?.Warning("Failed to delete avatar pack '{setName}': {error}", stored.SetName, e.Message);
+                logger.LogWarning("Failed to delete avatar pack '{setName}': {error}", stored.SetName, e.Message);
             }
         }
 
-        using (var userContext = UserContext.Create())
+        using (var userContext = usersFactory.CreateDbContext())
         {
             var avatar = userContext.Avatars.FirstOrDefault(row => row.UserId == userId);
 
@@ -309,34 +296,34 @@ public class AvatarPackService
             avatar.CustomEmojiId = null;
             avatar.CustomEmojiFileId = null;
             avatar.SourceUniqueId = null;
-            avatar.CheckedAt = DateTime.UtcNow;
+            avatar.CheckedAt = clock.GetUtcNow().UtcDateTime;
             avatar.UpdatedAt = null;
 
-            userContext.SaveChanges();
+            await userContext.SaveChangesAsync(cancellationToken);
         }
 
-        using (var storageContext = MediaStorageContext.Create())
+        using (var storageContext = mediaFactory.CreateDbContext())
         {
             var blob = storageContext.StoredMedia.FirstOrDefault(m => m.Key == BuildMediaKey(telegramId));
 
             if (blob is not null)
             {
                 storageContext.StoredMedia.Remove(blob);
-                storageContext.SaveChanges();
+                await storageContext.SaveChangesAsync(cancellationToken);
             }
         }
     }
 
-    private static WishEmojiAvatarModel GetStored(int userId)
+    private WishEmojiAvatarModel GetStored(int userId)
     {
-        using var userContext = UserContext.Create();
+        using var userContext = usersFactory.CreateDbContext();
 
         return userContext.Avatars.FirstOrDefault(avatar => avatar.UserId == userId);
     }
 
-    private static void TouchCheckedAt(int userId)
+    private void TouchCheckedAt(int userId)
     {
-        using var userContext = UserContext.Create();
+        using var userContext = usersFactory.CreateDbContext();
 
         var avatar = userContext.Avatars.FirstOrDefault(row => row.UserId == userId);
 
@@ -346,13 +333,13 @@ public class AvatarPackService
             userContext.Avatars.Add(avatar);
         }
 
-        avatar.CheckedAt = DateTime.UtcNow;
+        avatar.CheckedAt = clock.GetUtcNow().UtcDateTime;
         userContext.SaveChanges();
     }
 
-    private static void SaveAvatar(int userId, string setName, string emojiId, string stickerFileId, string sourceUniqueId)
+    private void SaveAvatar(int userId, string setName, string emojiId, string stickerFileId, string sourceUniqueId)
     {
-        using var userContext = UserContext.Create();
+        using var userContext = usersFactory.CreateDbContext();
 
         var avatar = userContext.Avatars.FirstOrDefault(row => row.UserId == userId);
 
@@ -366,18 +353,18 @@ public class AvatarPackService
         avatar.CustomEmojiId = emojiId;
         avatar.CustomEmojiFileId = stickerFileId;
         avatar.SourceUniqueId = sourceUniqueId;
-        avatar.CheckedAt = DateTime.UtcNow;
-        avatar.UpdatedAt = DateTime.UtcNow;
+        avatar.CheckedAt = clock.GetUtcNow().UtcDateTime;
+        avatar.UpdatedAt = clock.GetUtcNow().UtcDateTime;
 
         userContext.SaveChanges();
     }
 
     /// <summary>Кладёт картинку аватарки в медиа-базу: профиль покажет её блоком, как фото виша.</summary>
-    private static void SaveBlob(long telegramId, byte[] jpeg)
+    private void SaveBlob(long telegramId, byte[] jpeg)
     {
         var key = BuildMediaKey(telegramId);
 
-        using var storageContext = MediaStorageContext.Create();
+        using var storageContext = mediaFactory.CreateDbContext();
 
         var item = storageContext.StoredMedia.FirstOrDefault(m => m.Key == key);
 
@@ -386,7 +373,7 @@ public class AvatarPackService
             item = new MediaItemModel()
             {
                 Key = key,
-                CreatedAt = DateTime.UtcNow,
+                CreatedAt = clock.GetUtcNow().UtcDateTime,
                 SizeChecked = true
             };
 
@@ -404,13 +391,13 @@ public class AvatarPackService
         storageContext.SaveChanges();
     }
 
-    private async Task<StickerSet> TryGetSetAsync(string setName)
+    private async Task<StickerSet> TryGetSetAsync(string setName, CancellationToken cancellationToken = default)
     {
         try
         {
-            return await _client.GetStickerSet(setName);
+            return await client.GetStickerSet(setName, cancellationToken: cancellationToken);
         }
-        catch (Exception)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             return null;
         }

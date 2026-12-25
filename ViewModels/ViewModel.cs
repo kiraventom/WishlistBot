@@ -1,3 +1,6 @@
+using System.Collections.Immutable;
+using WishlistBot.QueryParameters;
+
 namespace WishlistBot.ViewModels;
 
 /// <summary>
@@ -7,4 +10,9 @@ namespace WishlistBot.ViewModels;
 /// (<see cref="WishlistBot.BotMessages.ViewModelMessage{TViewModel}"/>): сначала сущности
 /// читаются и меняются, потом из готовой view model собираются текст и кнопки.
 /// </summary>
-public abstract record ViewModel;
+public abstract record ViewModel
+{
+    // У свежего экрана ещё нет клавиатуры исходного апдейта. Сохраняем только
+    // общие параметры, оставшиеся после обработки одноразовых действий в Collect.
+    internal ImmutableArray<QueryParameter> CommonParameters { get; init; } = [];
+}

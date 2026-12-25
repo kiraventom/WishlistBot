@@ -11,13 +11,8 @@ public class MediaStorageContext : DbContext
     {
     }
 
-    public static MediaStorageContext Create()
-    {
-        var builder = new DbContextOptionsBuilder<MediaStorageContext>();
-        builder.UseSqlite(Config.Instance.MediaStorageConnectionString);
-
-        return new MediaStorageContext(builder.Options);
-    }
+    internal static void ConfigureOptions(DbContextOptionsBuilder builder, Config config) =>
+        builder.UseSqlite(config.MediaStorageConnectionString);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

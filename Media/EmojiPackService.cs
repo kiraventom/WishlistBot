@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Serilog;
+using Microsoft.Extensions.Logging;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types;
@@ -27,7 +27,10 @@ namespace WishlistBot.Media;
 /// Сеть трогаем только после коммита апдейта (<see cref="FlushAsync"/>), как и импорт
 /// блобов: внутри транзакции апдейта сетевых вызовов быть не должно.
 /// </summary>
-public class EmojiPackService
+public class EmojiPackService(
+    ILogger<EmojiPackService> logger, ITelegramBotClient client, Config config, TimeProvider clock,
+    IDbContextFactory<UserContext> usersFactory, IDbContextFactory<MediaStorageContext> mediaFactory,
+    EmojiPackState state)
 {
     /// <summary>Лимит Telegram на emoji-набор. Держим в голове: вишей у пользователя ≤ 100.</summary>
     public const int MaxStickersPerPack = 200;
@@ -41,71 +44,15 @@ public class EmojiPackService
     private readonly object _queueLock = new();
     private readonly List<string> _queuedKeys = [];
 
-    /// <summary>
-    /// Пользователи, от которых Telegram ответил 403 Forbidden: человек заблокировал бота
-    /// (или удалил аккаунт). Повторять для них бессмысленно, поэтому попытки считаются
-    /// исчерпанными сразу, а остальные картинки того же человека в этом проходе даже
-    /// не пробуются. Метка живёт до суточной сверки задач: если бота разблокируют,
-    /// миниатюры соберутся сами (<see cref="RetryFailedThumbnails"/>).
-    /// </summary>
-    private readonly HashSet<int> _blockedOwners = [];
+    public bool Enabled => state.Enabled;
 
-    private bool _inited;
-    private ILogger _logger;
-    private ITelegramBotClient _client;
-
-    /// <summary>
-    /// Выключатель миниатюр. Гасится, когда Telegram отверг эмодзи: он валит всё сообщение
-    /// (<c>RICH_MESSAGE_EMOJI_DOC_INVALID</c>), поэтому лучше показать маркеры, чем не
-    /// показать экран вообще. Через сутки включается сам — это и есть проверка «а вдруг
-    /// Premium вернулся»: набор при этом цел, ломается именно отправка.
-    /// </summary>
-    private volatile bool _enabled = true;
-    private DateTime _retryAt = DateTime.MinValue;
-
-    public static EmojiPackService Instance { get; } = new();
-
-    public bool IsInited => _inited;
-
-    public bool Enabled
-    {
-        get
-        {
-            if (_enabled)
-                return true;
-
-            if (DateTime.UtcNow < _retryAt)
-                return false;
-
-            _enabled = true;
-            return true;
-        }
-    }
-
-    public void Init(ILogger logger, ITelegramBotClient client)
-    {
-        if (_inited)
-            return;
-
-        _logger = logger;
-        _client = client;
-        _inited = true;
-    }
-
-    /// <summary>Выключает миниатюры: следующий экран придёт с маркерами 🖼️.</summary>
     public void Disable()
     {
-        _enabled = false;
-        _retryAt = DateTime.UtcNow + DisableOnFailure;
-        _logger?.Warning("Thumbnails are disabled until {retryAt} (UTC): Telegram rejected an emoji id", _retryAt.ToString("u"));
+        var retryAt = state.Disable();
+        logger.LogWarning("Thumbnails are disabled until {retryAt} (UTC): Telegram rejected an emoji id", retryAt.ToString("u"));
     }
 
-    /// <summary>Включает миниатюры обратно (после того как Telegram перестал ругаться).</summary>
-    public void Enable()
-    {
-        _enabled = true;
-        _retryAt = DateTime.MinValue;
-    }
+    public void Enable() => state.Enable();
 
     /// <summary>Просит собрать миниатюру для ключа сразу после коммита апдейта.</summary>
     public void QueueThumbnail(string key)
@@ -121,7 +68,7 @@ public class EmojiPackService
     }
 
     /// <summary>Собирает всё, что накопилось в очереди. Вызывается после коммита.</summary>
-    public async Task FlushAsync()
+    public async Task FlushAsync(CancellationToken cancellationToken = default)
     {
         List<string> keys;
 
@@ -140,11 +87,11 @@ public class EmojiPackService
             // но база тоже может отказать
             try
             {
-                await BuildThumbnailAsync(key);
+                await BuildThumbnailAsync(key, cancellationToken);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger?.Warning("Failed to build a thumbnail for media '{key}': {error}", key, e.Message);
+                logger.LogWarning("Failed to build a thumbnail for media '{key}': {error}", key, e.Message);
             }
         }
     }
@@ -159,16 +106,16 @@ public class EmojiPackService
     /// цикл решал бы, что делать больше нечего. Каждая попытка увеличивает счётчик,
     /// поэтому неудачные строки сами выпадают из очереди через три захода.
     /// </returns>
-    public async Task<int> BackfillAsync(int batchSize)
+    public async Task<int> BackfillAsync(int batchSize, CancellationToken cancellationToken = default)
     {
-        if (!_inited || !Enabled)
+        if (!Enabled)
             return 0;
 
         List<string> keys;
 
-        using (var storageContext = MediaStorageContext.Create())
+        using (var storageContext = mediaFactory.CreateDbContext())
         {
-            keys = storageContext.StoredMedia
+            keys = await storageContext.StoredMedia
                 .Where(m => m.CustomEmojiId == null
                     && m.Data != null
                     && m.Width >= ImageCompressor.EmojiSize
@@ -177,7 +124,7 @@ public class EmojiPackService
                 .OrderBy(m => m.MediaItemId)
                 .Take(batchSize)
                 .Select(m => m.Key)
-                .ToList();
+                .ToListAsync(cancellationToken);
         }
 
         foreach (var key in keys)
@@ -187,11 +134,11 @@ public class EmojiPackService
 
             try
             {
-                await BuildThumbnailAsync(key);
+                await BuildThumbnailAsync(key, cancellationToken);
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger?.Warning("Failed to build a thumbnail for media '{key}': {error}", key, e.Message);
+                logger.LogWarning("Failed to build a thumbnail for media '{key}': {error}", key, e.Message);
             }
         }
 
@@ -207,30 +154,30 @@ public class EmojiPackService
     /// было «Failed to make a thumbnail … no wish owns this picture» вместо настоящих вишей.
     /// </summary>
     /// <returns>Сколько картинок помечено.</returns>
-    public async Task<int> MarkOwnerlessMediaAsync()
+    public async Task<int> MarkOwnerlessMediaAsync(CancellationToken cancellationToken = default)
     {
         HashSet<string> owned;
 
-        using (var userContext = UserContext.Create())
+        using (var userContext = usersFactory.CreateDbContext())
         {
-            owned = userContext.Wishes
+            owned = await userContext.Wishes
                 .Where(wish => wish.MediaKey != null)
                 .Select(wish => wish.MediaKey)
                 .Concat(userContext.WishDrafts
                     .Where(draft => draft.MediaKey != null)
                     .Select(draft => draft.MediaKey))
-                .ToHashSet();
+                .ToHashSetAsync(cancellationToken);
         }
 
         List<int> orphanIds;
         int pending, withoutBlob, tooSmall;
 
-        using (var storageContext = MediaStorageContext.Create())
+        using (var storageContext = mediaFactory.CreateDbContext())
         {
-            var candidates = storageContext.StoredMedia
+            var candidates = await storageContext.StoredMedia
                 .Where(m => m.CustomEmojiId == null && m.ThumbAttempts < MaxThumbAttempts)
                 .Select(m => new { m.MediaItemId, m.Key, m.Width, m.Height, HasBlob = m.Data != null })
-                .ToList();
+                .ToListAsync(cancellationToken);
 
             pending = candidates.Count;
             withoutBlob = candidates.Count(c => !c.HasBlob);
@@ -244,7 +191,7 @@ public class EmojiPackService
 
         if (orphanIds.Count > 0)
         {
-            using var storageContext = MediaStorageContext.Create();
+            using var storageContext = mediaFactory.CreateDbContext();
 
             // Пачками: список параметров в SQLITE ограничен
             foreach (var chunk in orphanIds.Chunk(200))
@@ -252,11 +199,11 @@ public class EmojiPackService
                 var ids = chunk.ToList();
                 await storageContext.StoredMedia
                     .Where(m => ids.Contains(m.MediaItemId))
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.ThumbAttempts, MaxThumbAttempts));
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.ThumbAttempts, MaxThumbAttempts), cancellationToken);
             }
         }
 
-        _logger?.Information(
+        logger.LogInformation(
             "Thumbnails: {pending} picture(s) in queue, {orphans} belong to no wish, {withoutBlob} have no blob yet, {tooSmall} have no size or are smaller than {size}px",
             pending, orphanIds.Count, withoutBlob, tooSmall, ImageCompressor.EmojiSize);
 
@@ -272,34 +219,31 @@ public class EmojiPackService
     /// Дать второй шанс миниатюрам, которые не собрались раньше. Делаем только в суточном
     /// проходе: быстрые проходы после старта не должны бесконечно повторять одно и то же.
     /// </param>
-    public async Task CheckPacksAsync(bool retryFailed = true)
+    public async Task CheckPacksAsync(bool retryFailed = true, CancellationToken cancellationToken = default)
     {
-        if (!_inited)
-            return;
+        using var userContext = usersFactory.CreateDbContext();
 
-        using var userContext = UserContext.Create();
-
-        var packs = userContext.EmojiPacks
+        var packs = await userContext.EmojiPacks
             .Where(p => p.SetName != null)
-            .ToList();
+            .ToListAsync(cancellationToken);
 
         foreach (var pack in packs)
         {
             try
             {
-                var set = await _client.GetStickerSet(pack.SetName);
+                var set = await client.GetStickerSet(pack.SetName, cancellationToken: cancellationToken);
 
                 pack.IsBroken = false;
                 pack.StickerCount = set.Stickers.Count();
-                pack.LastCheckedAt = DateTime.UtcNow;
+                pack.LastCheckedAt = clock.GetUtcNow().UtcDateTime;
             }
-            catch (Exception e)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger?.Warning("Emoji pack '{setName}' of user [{userId}] is gone ({error}), it will be rebuilt",
+                logger.LogWarning("Emoji pack '{setName}' of user [{userId}] is gone ({error}), it will be rebuilt",
                     pack.SetName, pack.UserId, e.Message);
 
                 pack.IsBroken = true;
-                pack.LastCheckedAt = DateTime.UtcNow;
+                pack.LastCheckedAt = clock.GetUtcNow().UtcDateTime;
                 pack.SetName = null;
                 pack.StickerCount = 0;
 
@@ -307,7 +251,7 @@ public class EmojiPackService
             }
         }
 
-        userContext.SaveChanges();
+        await userContext.SaveChangesAsync(cancellationToken);
 
         if (retryFailed)
             RetryFailedThumbnails();
@@ -324,7 +268,7 @@ public class EmojiPackService
         // за сутки человек мог его разблокировать
         ForgetBlocked();
 
-        using var storageContext = MediaStorageContext.Create();
+        using var storageContext = mediaFactory.CreateDbContext();
 
         var failed = storageContext.StoredMedia
             .Where(m => m.CustomEmojiId == null && m.ThumbAttempts >= MaxThumbAttempts)
@@ -338,41 +282,52 @@ public class EmojiPackService
 
         storageContext.SaveChanges();
 
-        _logger?.Information("Giving another chance to {count} thumbnail(s) that failed before", failed.Count);
+        logger.LogInformation("Giving another chance to {count} thumbnail(s) that failed before", failed.Count);
     }
 
     /// <summary>Убирает стикер из набора: виш удалили или заменили ему фото.</summary>
-    public async Task DeleteStickerAsync(MediaItemModel mediaItem)
+    public async Task DeleteStickerAsync(MediaItemModel mediaItem, CancellationToken cancellationToken = default)
     {
         if (mediaItem is null || string.IsNullOrEmpty(mediaItem.CustomEmojiFileId))
             return;
 
-        if (!_inited || _client is null)
-            return;
-
         try
         {
-            await _client.DeleteStickerFromSet(InputFile.FromFileId(mediaItem.CustomEmojiFileId));
-            _logger?.Information("Removed thumbnail sticker of media '{key}' from the pack of user [{userId}]",
+            await client.DeleteStickerFromSet(InputFile.FromFileId(mediaItem.CustomEmojiFileId), cancellationToken: cancellationToken);
+            logger.LogInformation("Removed thumbnail sticker of media '{key}' from the pack of user [{userId}]",
                 mediaItem.Key, mediaItem.EmojiOwnerUserId);
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
             // Стикер останется мусором в наборе до суточной сверки — она пересчитает счётчик
-            _logger?.Warning("Failed to remove thumbnail sticker of media '{key}': {error}", mediaItem.Key, e.Message);
+            logger.LogWarning("Failed to remove thumbnail sticker of media '{key}': {error}", mediaItem.Key, e.Message);
         }
     }
 
     /// <summary>Собирает одну миниатюру. true — стикер создан и id записан в медиа-базу.</summary>
-    private async Task<bool> BuildThumbnailAsync(string key)
+    private async Task<bool> BuildThumbnailAsync(string key, CancellationToken cancellationToken = default)
     {
-        if (!_inited || _client is null || !Enabled)
+        // Фоновая догрузка и апдейт могут одновременно увидеть одну и ту же картинку.
+        await state.StickerWrite.WaitAsync(cancellationToken);
+        try
+        {
+            return await BuildThumbnailCoreAsync(key, cancellationToken);
+        }
+        finally
+        {
+            state.StickerWrite.Release();
+        }
+    }
+
+    private async Task<bool> BuildThumbnailCoreAsync(string key, CancellationToken cancellationToken = default)
+    {
+        if (!Enabled)
             return false;
 
         MediaItemModel mediaItem;
 
-        using (var storageContext = MediaStorageContext.Create())
-            mediaItem = storageContext.StoredMedia.FirstOrDefault(m => m.Key == key);
+        using (var storageContext = mediaFactory.CreateDbContext())
+            mediaItem = await storageContext.StoredMedia.FirstOrDefaultAsync(m => m.Key == key, cancellationToken);
 
         if (mediaItem is null || mediaItem.Data is null || mediaItem.CustomEmojiId is not null)
             return false;
@@ -424,12 +379,12 @@ public class EmojiPackService
         {
             using var stream = new MemoryStream(thumbnail);
 
-            var uploaded = await _client.UploadStickerFile(
+            var uploaded = await client.UploadStickerFile(
                 userId: owner.TelegramId,
                 sticker: new InputFileStream(stream, "thumb.webp"),
-                stickerFormat: StickerFormat.Static);
+                stickerFormat: StickerFormat.Static, cancellationToken: cancellationToken);
 
-            var sticker = await AddStickerAsync(owner, setName, uploaded.FileId);
+            var sticker = await AddStickerAsync(owner, setName, uploaded.FileId, cancellationToken);
 
             if (sticker is null)
             {
@@ -437,7 +392,7 @@ public class EmojiPackService
                 return false;
             }
 
-            using (var storageContext = MediaStorageContext.Create())
+            using (var storageContext = mediaFactory.CreateDbContext())
             {
                 var stored = storageContext.StoredMedia.First(m => m.MediaItemId == mediaItem.MediaItemId);
 
@@ -446,10 +401,10 @@ public class EmojiPackService
                 stored.EmojiOwnerUserId = owner.UserId;
                 stored.ThumbAttempts = 0;
 
-                storageContext.SaveChanges();
+                await storageContext.SaveChangesAsync(cancellationToken);
             }
 
-            _logger?.Information("Thumbnail for media '{key}' is made: emoji [{emojiId}] in '{setName}'",
+            logger.LogInformation("Thumbnail for media '{key}' is made: emoji [{emojiId}] in '{setName}'",
                 key, sticker.CustomEmojiId, setName);
 
             return true;
@@ -461,14 +416,14 @@ public class EmojiPackService
         catch (ApiRequestException e) when (e.ErrorCode == 403)
         {
             if (RememberBlocked(owner.UserId))
-                _logger?.Warning(
+                logger.LogWarning(
                     "Thumbnails of user [{userId}] (telegram [{telegramId}]) are skipped: the bot is blocked by the user ({error})",
                     owner.UserId, owner.TelegramId, e.Message);
 
             ExhaustAttempts(mediaItem.MediaItemId);
             return false;
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
             CountAttempt(mediaItem.MediaItemId, key, e.Message);
             return false;
@@ -484,38 +439,38 @@ public class EmojiPackService
     /// <c>rich-probe/sticker_file_id_probe.py</c>). Поэтому сравниваем набор до и после
     /// и берём стикер, которого раньше не было — по file_unique_id.
     /// </summary>
-    private async Task<Sticker> AddStickerAsync(WishOwner owner, string setName, string uploadedFileId)
+    private async Task<Sticker> AddStickerAsync(WishOwner owner, string setName, string uploadedFileId, CancellationToken cancellationToken = default)
     {
         var sticker = new InputSticker(
             InputFile.FromFileId(uploadedFileId),
             StickerFormat.Static,
             [MessageTextUtils.WishThumbnailEmoji]);
 
-        var before = await TryGetSetAsync(setName);
+        var before = await TryGetSetAsync(setName, cancellationToken);
         var known = before is null
             ? []
             : before.Stickers.Select(s => s.FileUniqueId).ToHashSet();
 
         if (before is null)
-            await _client.CreateNewStickerSet(
+            await client.CreateNewStickerSet(
                 userId: owner.TelegramId,
                 name: setName,
                 title: BuildSetTitle(owner.FirstName),
                 stickers: [sticker],
-                stickerType: StickerType.CustomEmoji);
+                stickerType: StickerType.CustomEmoji, cancellationToken: cancellationToken);
         else
-            await _client.AddStickerToSet(owner.TelegramId, setName, sticker);
+            await client.AddStickerToSet(owner.TelegramId, setName, sticker, cancellationToken: cancellationToken);
 
-        var after = await TryGetSetAsync(setName);
+        var after = await TryGetSetAsync(setName, cancellationToken);
 
         return after?.Stickers.FirstOrDefault(s => s.CustomEmojiId is not null && !known.Contains(s.FileUniqueId));
     }
 
-    private async Task<StickerSet> TryGetSetAsync(string setName)
+    private async Task<StickerSet> TryGetSetAsync(string setName, CancellationToken cancellationToken = default)
     {
         try
         {
-            return await _client.GetStickerSet(setName);
+            return await client.GetStickerSet(setName, cancellationToken: cancellationToken);
         }
         catch (ApiRequestException e) when (e.ErrorCode == 400)
         {
@@ -528,8 +483,8 @@ public class EmojiPackService
     /// латиницу, цифры и подчёркивания, обязательный суффикс с именем бота и не больше
     /// 64 символов.
     /// </summary>
-    public static string BuildSetName(long telegramId) =>
-        $"w{telegramId:x}_by_{Config.Instance.Username}";
+    public string BuildSetName(long telegramId) =>
+        $"w{telegramId:x}_by_{config.Username}";
 
     private static string BuildSetTitle(string firstName) =>
         string.IsNullOrWhiteSpace(firstName) ? "Вишлист: миниатюры" : $"Вишлист: {firstName}";
@@ -539,9 +494,9 @@ public class EmojiPackService
     /// Черновик тоже считаем: фото сначала живёт в нём, и миниатюра успевает собраться
     /// до сохранения виша. Если черновик выбросят — стикер уйдёт вместе с блобом.
     /// </summary>
-    private static WishOwner FindOwner(string key)
+    private WishOwner FindOwner(string key)
     {
-        using var userContext = UserContext.Create();
+        using var userContext = usersFactory.CreateDbContext();
 
         var owner = userContext.Wishes
             .Where(w => w.MediaKey == key)
@@ -560,9 +515,9 @@ public class EmojiPackService
     }
 
     /// <summary>Имя набора пользователя; создаёт строку, если её ещё нет.</summary>
-    private static string EnsureSetName(WishOwner owner)
+    private string EnsureSetName(WishOwner owner)
     {
-        using var userContext = UserContext.Create();
+        using var userContext = usersFactory.CreateDbContext();
 
         var user = userContext.Users
             .Include(u => u.EmojiPack)
@@ -575,7 +530,7 @@ public class EmojiPackService
 
         if (pack is null)
         {
-            pack = new WishEmojiPackModel() { CreatedAt = DateTime.UtcNow };
+            pack = new WishEmojiPackModel() { CreatedAt = clock.GetUtcNow().UtcDateTime };
             user.EmojiPack = pack;
         }
 
@@ -592,7 +547,7 @@ public class EmojiPackService
     /// <summary>Обнуляет миниатюры пользователя: набор пропал, стикеров больше нет.</summary>
     private void ResetThumbnails(int userId)
     {
-        using var storageContext = MediaStorageContext.Create();
+        using var storageContext = mediaFactory.CreateDbContext();
 
         var items = storageContext.StoredMedia
             .Where(m => m.EmojiOwnerUserId == userId)
@@ -612,8 +567,8 @@ public class EmojiPackService
     /// <summary>Запомнили ли, что человек заблокировал бота.</summary>
     private bool IsBlocked(int userId)
     {
-        lock (_blockedOwners)
-            return _blockedOwners.Contains(userId);
+        lock (state.BlockedOwners)
+            return state.BlockedOwners.Contains(userId);
     }
 
     /// <summary>
@@ -623,15 +578,15 @@ public class EmojiPackService
     /// <returns>true — это первый раз за проход (тогда пишем в лог одну строку).</returns>
     private bool RememberBlocked(int userId)
     {
-        lock (_blockedOwners)
-            return _blockedOwners.Add(userId);
+        lock (state.BlockedOwners)
+            return state.BlockedOwners.Add(userId);
     }
 
     /// <summary>Забывает всех заблокировавших: новый проход — новый шанс.</summary>
     private void ForgetBlocked()
     {
-        lock (_blockedOwners)
-            _blockedOwners.Clear();
+        lock (state.BlockedOwners)
+            state.BlockedOwners.Clear();
     }
 
     /// <summary>
@@ -641,7 +596,7 @@ public class EmojiPackService
     /// </summary>
     private void ExhaustAttempts(int mediaItemId)
     {
-        using var storageContext = MediaStorageContext.Create();
+        using var storageContext = mediaFactory.CreateDbContext();
 
         var stored = storageContext.StoredMedia.First(m => m.MediaItemId == mediaItemId);
         stored.ThumbAttempts = MaxThumbAttempts;
@@ -650,13 +605,13 @@ public class EmojiPackService
 
     private void CountAttempt(int mediaItemId, string key, string reason)
     {
-        using var storageContext = MediaStorageContext.Create();
+        using var storageContext = mediaFactory.CreateDbContext();
 
         var stored = storageContext.StoredMedia.First(m => m.MediaItemId == mediaItemId);
         ++stored.ThumbAttempts;
         storageContext.SaveChanges();
 
-        _logger?.Warning("Failed to make a thumbnail for media '{key}' ({reason}), attempt {attempt}",
+        logger.LogWarning("Failed to make a thumbnail for media '{key}' ({reason}), attempt {attempt}",
             key, reason, stored.ThumbAttempts);
     }
 

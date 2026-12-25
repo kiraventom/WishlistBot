@@ -1,29 +1,21 @@
-using System.Collections;
 using System.Reflection;
 
 namespace WishlistBot.Model.User;
 
-public class ViewerTargetBuilder
+public static class ViewerTargetBuilder
 {
-    private readonly Dictionary<Type, PropertyInfo> _propertiesCache = [];
-
-    public static ViewerTargetBuilder Instance { get; } = new();
-
-    private ViewerTargetBuilder() { }
-
-    public T GetOrCreateViewerTarget<T>(UserModel userModel, int targetId) where T : IViewerTarget, new()
+    // CLR инициализирует единственное поле на каждый тип связи, включая конкурентный первый вызов.
+    private static class Property<T>
     {
-        List<T> typedList;
-        if (!_propertiesCache.TryGetValue(typeof(T), out var prop))
-        {
-            prop = userModel.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(pi => pi.PropertyType == typeof(List<T>)).FirstOrDefault();
-            if (prop is null)
-                throw new NotSupportedException($"Property of type 'List<{typeof(T).Name}>' not found in '{userModel.GetType().Name}'");
+        internal static readonly PropertyInfo Value = typeof(UserModel).GetProperties()
+            .FirstOrDefault(pi => pi.PropertyType == typeof(List<T>));
+    }
 
-            _propertiesCache.Add(typeof(T), prop);
-        }
-
-        typedList = (List<T>)prop.GetValue(userModel);
+    public static T GetOrCreateViewerTarget<T>(UserModel userModel, int targetId) where T : IViewerTarget, new()
+    {
+        var property = Property<T>.Value
+            ?? throw new NotSupportedException($"Property of type 'List<{typeof(T).Name}>' not found in '{userModel.GetType().Name}'");
+        var typedList = (List<T>)property.GetValue(userModel);
 
         var target = typedList.FirstOrDefault(wvs => wvs.TargetId == targetId);
         if (target is null)

@@ -4,7 +4,7 @@ using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 using Microsoft.EntityFrameworkCore;
-using Serilog;
+using Microsoft.Extensions.Logging;
 using WishlistBot.BotMessages;
 using WishlistBot.Media;
 using WishlistBot.Model.User;
@@ -13,12 +13,30 @@ using WishlistBot.Text;
 
 namespace WishlistBot;
 
+public interface IScreenSender
+{
+    Task<Message> SendOrEdit(UserContext userContext, int userId, BotMessage botMessage,
+        bool forceNewMessage = false, CancellationToken cancellationToken = default);
+}
+
+public interface ICallbackAnswerer
+{
+    Task AnswerCallbackQuery(string callbackQueryId, string text, bool showAlert = false,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IKeyboardEditor
+{
+    Task ClearKeyboard(long chatId, long telegramMessageId, bool suppressLog = false,
+        CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// Отправка экранов бота: решает, править ли текущее сообщение пользователя или слать
 /// новое, хранит <see cref="UserModel.LastBotMessageId"/>, убирает клавиатуру со старого
 /// сообщения.
 ///
-/// Исключение из сборки экрана не глотается: оно уходит в <see cref="TelegramController"/>,
+/// Исключение из сборки экрана не глотается: оно уходит в <see cref="UpdateHandler"/>,
 /// тот откатывает транзакцию апдейта и показывает «что-то пошло не так» уже новым контекстом.
 /// Уведомления — другое дело: их падение только логируется, апдейт из-за них не падает.
 ///
@@ -27,15 +45,16 @@ namespace WishlistBot;
 /// того же сообщения. Из-за этого пропали отдельные ветки для фото (sendPhoto,
 /// editMessageMedia, editMessageCaption) и лимит подписи в 1024 символа.
 /// </summary>
-public class BotMessageSender(ILogger logger, ITelegramBotClient client)
+public class BotMessageSender(ILogger<BotMessageSender> logger, ITelegramBotClient client, MediaStorage storage, EmojiPackService emoji)
+    : IScreenSender, ICallbackAnswerer, IKeyboardEditor
 {
-    public async Task<Message> SendOrEdit(UserContext userContext, int userId, BotMessage botMessage, bool forceNewMessage = false)
+    public async Task<Message> SendOrEdit(UserContext userContext, int userId, BotMessage botMessage, bool forceNewMessage = false, CancellationToken cancellationToken = default)
     {
         // FilterPositions в BotMessage больше не ходит в базу сам — ListPositions
         // должен быть загружен здесь, вместе с остальными спутниками пользователя
-        var userModel = userContext.Users
+        var userModel = await userContext.Users
             .Include(u => u.ListPositions)
-            .First(u => u.UserId == userId);
+            .FirstAsync(u => u.UserId == userId, cancellationToken);
 
         Message message;
 
@@ -43,15 +62,15 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
         {
             await botMessage.Init(userContext, userModel);
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.Fatal(e.ToString());
+            logger.LogCritical(e, "Screen delivery failed");
 
             // Уведомление не владеет экраном: из-за его падения апдейт ронять не надо
             if (botMessage is INotificationMessage)
                 return null;
 
-            // А экран — роняем: транзакцию апдейта откатит TelegramController
+            // А экран — роняем: транзакцию апдейта откатит UpdateHandler
             throw;
         }
 
@@ -73,62 +92,62 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
 
             if (shouldSendNewMessage)
             {
-                message = await SendRichMessage(userModel.TelegramId, text, keyboardMarkup);
-                logger.Information("Sent '{text}' to [{id}] with inline keyboard, messageId [{messageId}]", text, userModel.UserId, message.MessageId);
+                message = await SendRichMessage(userModel.TelegramId, text, keyboardMarkup, cancellationToken);
+                logger.LogInformation("Sent '{text}' to [{id}] with inline keyboard, messageId [{messageId}]", text, userModel.UserId, message.MessageId);
             }
             else
             {
                 try
                 {
-                    message = await EditRichMessage(userModel.TelegramId, userModel.LastBotMessageId.Value, text, keyboardMarkup);
+                    message = await EditRichMessage(userModel.TelegramId, userModel.LastBotMessageId.Value, text, keyboardMarkup, cancellationToken);
                 }
                 catch (Exception e) when (IsMessageNotModified(e))
                 {
                     // «Что это?» и подобные запросы перерисовывают тот же экран: править
                     // нечего, и пересылать новое сообщение тоже не надо — Telegram уже
                     // показывает ровно то, что мы собрали
-                    logger.Debug("Screen of [{userId}] did not change, nothing to edit", userModel.UserId);
+                    logger.LogDebug("Screen of [{userId}] did not change, nothing to edit", userModel.UserId);
                     botMessage.ApplyDeliveredState(userModel);
                     return null;
                 }
-                catch (Exception e)
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                 {
                     // Сообщение могло быть отправлено старой версией бота (обычный текст или
                     // фото с подписью) и не принять rich-разметку — тогда шлём новое и убираем старое
-                    logger.Information("Failed to edit message [{messageId}] into a rich message ({error}), sending a new one", userModel.LastBotMessageId, e.Message);
+                    logger.LogInformation("Failed to edit message [{messageId}] into a rich message ({error}), sending a new one", userModel.LastBotMessageId, e.Message);
 
-                    message = await SendRichMessage(userModel.TelegramId, text, keyboardMarkup);
+                    message = await SendRichMessage(userModel.TelegramId, text, keyboardMarkup, cancellationToken);
 
                     try
                     {
-                        await client.DeleteMessage(chatId: userModel.TelegramId, messageId: userModel.LastBotMessageId.Value);
+                        await client.DeleteMessage(chatId: userModel.TelegramId, messageId: userModel.LastBotMessageId.Value, cancellationToken: cancellationToken);
                     }
-                    catch (Exception)
+                    catch (Exception) when (!cancellationToken.IsCancellationRequested)
                     {
-                        logger.Information("Failed to delete message [{messageId}], looks like it was sent more than 48 hours ago", userModel.LastBotMessageId);
+                        logger.LogInformation("Failed to delete message [{messageId}], looks like it was sent more than 48 hours ago", userModel.LastBotMessageId);
                     }
                 }
 
-                logger.Information("Edited [{messageId}] for [{userId}] to '{text}'", userModel.LastBotMessageId, userModel.UserId, text);
+                logger.LogInformation("Edited [{messageId}] for [{userId}] to '{text}'", userModel.LastBotMessageId, userModel.UserId, text);
             }
 
             botMessage.ApplyDeliveredState(userModel);
-            await RememberFileIds(text, message);
+            await RememberFileIds(text, message, cancellationToken);
 
             // Уведомление не владеет интерфейсом: экран остаётся тем же, его клавиатуру
             // не гасим, а LastBotMessageId продолжает указывать на сообщение-интерфейс.
             if (botMessage is not INotificationMessage)
             {
                 if (userModel.LastBotMessageId is int lastBotMessageId && lastBotMessageId != message.MessageId)
-                    await ClearKeyboard(userModel.TelegramId, lastBotMessageId);
+                    await ClearKeyboard(userModel.TelegramId, lastBotMessageId, cancellationToken: cancellationToken);
 
                 userModel.LastBotMessageId = message.MessageId;
                 userModel.NotifiedSinceLastMessage = false;
             }
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.Fatal(e.ToString());
+            logger.LogCritical(e, "Screen delivery failed");
             if (botMessage is INotificationMessage)
                 return null;
 
@@ -146,13 +165,13 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
         exception is ApiRequestException { ErrorCode: 400 } &&
         exception.Message.Contains("message is not modified", StringComparison.OrdinalIgnoreCase);
 
-    private Task<Message> SendRichMessage(long chatId, MessageText text, InlineKeyboardMarkup keyboardMarkup) =>
+    private Task<Message> SendRichMessage(long chatId, MessageText text, InlineKeyboardMarkup keyboardMarkup, CancellationToken cancellationToken = default) =>
         SendWithMediaRetry(chatId, text, keyboardMarkup, (richMessage, markup) =>
-            client.SendRichMessage(chatId: chatId, richMessage: richMessage, replyMarkup: markup));
+            client.SendRichMessage(chatId: chatId, richMessage: richMessage, replyMarkup: markup, cancellationToken: cancellationToken), cancellationToken);
 
-    private Task<Message> EditRichMessage(long chatId, int messageId, MessageText text, InlineKeyboardMarkup keyboardMarkup) =>
+    private Task<Message> EditRichMessage(long chatId, int messageId, MessageText text, InlineKeyboardMarkup keyboardMarkup, CancellationToken cancellationToken = default) =>
         SendWithMediaRetry(chatId, text, keyboardMarkup, (richMessage, markup) =>
-            client.EditMessageText(chatId: chatId, messageId: messageId, text: null, richMessage: richMessage, replyMarkup: markup));
+            client.EditMessageText(chatId: chatId, messageId: messageId, text: null, richMessage: richMessage, replyMarkup: markup, cancellationToken: cancellationToken), cancellationToken);
 
     /// <summary>
     /// Собирает rich-сообщение и отправляет его. Если Telegram отверг закэшированный file_id
@@ -162,9 +181,10 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
         long chatId,
         MessageText text,
         InlineKeyboardMarkup keyboardMarkup,
-        Func<InputRichMessage, InlineKeyboardMarkup, Task<Message>> send)
+        Func<InputRichMessage, InlineKeyboardMarkup, Task<Message>> send,
+        CancellationToken cancellationToken)
     {
-        var prepared = await PrepareMedia(text);
+        var prepared = await PrepareMedia(text, cancellationToken);
         var markdown = text.ToString();
 
         try
@@ -178,10 +198,10 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
         // на сутки (проверено: rich-probe/dead_emoji_set_probe.py).
         catch (ApiRequestException e) when (IsEmojiRejected(e))
         {
-            logger.Warning("Telegram rejected custom emoji ids in the screen for chat [{chatId}] ({error}), resending it without thumbnails",
+            logger.LogWarning("Telegram rejected custom emoji ids in the screen for chat [{chatId}] ({error}), resending it without thumbnails",
                 chatId, e.Message);
 
-            EmojiPackService.Instance.Disable();
+            emoji.Disable();
 
             return await send(BuildRichMessage(MessageTextUtils.StripEmojiLinks(markdown), prepared), keyboardMarkup);
         }
@@ -190,13 +210,14 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
         // блоб — превью, так что картинка становилась крошечной — см. «Что это?»)
         catch (ApiRequestException e) when (e.ErrorCode == 400
                 && !IsMessageNotModified(e)
-                && prepared.Any(media => media.Photo.FileId is not null && MediaStorage.Instance.HasData(media.Photo.Key)))
+                && prepared.Any(media => media.Photo?.FileId is not null && storage.HasData(media.Photo.Key)))
         {
-            logger.Warning("Telegram rejected cached file ids for [{keys}] ({error}), re-uploading stored pictures",
+            logger.LogWarning("Telegram rejected cached file ids for [{keys}] ({error}), re-uploading stored pictures",
                 string.Join(", ", prepared.Select(media => media.Photo.Key)), e.Message);
 
             var reuploaded = prepared
-                .Select(media => new PreparedMedia(media.Key, PreparedPhoto.FromData(media.Key, MediaStorage.Instance.GetData(media.Key))))
+                .Select(media => media.Photo is null ? media
+                    : new PreparedMedia(media.Key, PreparedPhoto.FromData(media.Key, storage.GetData(media.Key))))
                 .ToList();
 
             return await send(BuildRichMessage(markdown, reuploaded), keyboardMarkup);
@@ -231,12 +252,12 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
         };
     }
 
-    private static async Task<List<PreparedMedia>> PrepareMedia(MessageText text)
+    private async Task<List<PreparedMedia>> PrepareMedia(MessageText text, CancellationToken cancellationToken)
     {
         var prepared = new List<PreparedMedia>();
 
         foreach (var key in text.MediaKeys.Distinct())
-            prepared.Add(new PreparedMedia(key, await MediaStorage.Instance.PrepareAsync(key)));
+            prepared.Add(new PreparedMedia(key, await storage.PrepareAsync(key, cancellationToken)));
 
         return prepared;
     }
@@ -245,7 +266,7 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
     /// Telegram отдаёт file_id картинок только в самом сообщении, поэтому кэш обновляем
     /// по ответу: фото-блоки идут в том же порядке, что и медиа в тексте.
     /// </summary>
-    private async Task RememberFileIds(MessageText text, Message message)
+    private async Task RememberFileIds(MessageText text, Message message, CancellationToken cancellationToken)
     {
         var photoBlocks = message.RichMessage?.Blocks?
             .Where(block => block.Type == RichBlockType.Photo)
@@ -264,12 +285,12 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
             if (largest?.FileId is null)
                 continue;
 
-            await MediaStorage.Instance.RememberFileIdAsync(keys[i], largest.FileId);
+            await storage.RememberFileIdAsync(keys[i], largest.FileId, cancellationToken);
 
             // Легаси-картинки импортированы превью (старый бот хранил file_id самого
             // маленького размера): если Telegram показал размер крупнее нашего блоба,
             // полный блоб докачивается после коммита апдейта
-            MediaStorage.Instance.RequestUpgradeIfPreview(keys[i], largest.FileId, largest.Width, largest.Height);
+            storage.RequestUpgradeIfPreview(keys[i], largest.FileId, largest.Width, largest.Height);
         }
     }
 
@@ -278,26 +299,26 @@ public class BotMessageSender(ILogger logger, ITelegramBotClient client)
             ? InputFile.FromFileId(photo.FileId)
             : InputFile.FromStream(new MemoryStream(photo.Data), "photo.jpg");
 
-    public async Task ClearKeyboard(long chatId, long telegramMessageId, bool suppressLog = false)
+    public async Task ClearKeyboard(long chatId, long telegramMessageId, bool suppressLog = false, CancellationToken cancellationToken = default)
     {
         var empty = new InlineKeyboardMarkup() { InlineKeyboard = Enumerable.Empty<IEnumerable<InlineKeyboardButton>>() };
 
         try
         {
-            await client.EditMessageReplyMarkup(chatId: chatId, messageId: (int)telegramMessageId, replyMarkup: empty);
+            await client.EditMessageReplyMarkup(chatId: chatId, messageId: (int)telegramMessageId, replyMarkup: empty, cancellationToken: cancellationToken);
             if (!suppressLog)
-                logger.Information("Cleared keyboard on message [{messageId}], chatId [{chatId}]", telegramMessageId, chatId);
+                logger.LogInformation("Cleared keyboard on message [{messageId}], chatId [{chatId}]", telegramMessageId, chatId);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             if (!suppressLog)
-                logger.Error("Failed to clear keyboard on message [{messageId}], chatId [{chatId}], error: {ex}", telegramMessageId, chatId, ex.ToString());
+                logger.LogError("Failed to clear keyboard on message [{messageId}], chatId [{chatId}], error: {ex}", telegramMessageId, chatId, ex.ToString());
         }
     }
 
     /// <summary>Короткий ответ на нажатие кнопки: тост по умолчанию, алерт — по запросу.</summary>
-    public Task AnswerCallbackQuery(string callbackQueryId, string text, bool showAlert = false) =>
-        client.AnswerCallbackQuery(callbackQueryId, text, showAlert: showAlert);
+    public Task AnswerCallbackQuery(string callbackQueryId, string text, bool showAlert = false, CancellationToken cancellationToken = default) =>
+        client.AnswerCallbackQuery(callbackQueryId, text, showAlert: showAlert, cancellationToken: cancellationToken);
 
     private sealed record PreparedMedia(string Key, PreparedPhoto Photo);
 }

@@ -9,7 +9,7 @@ namespace WishlistBot.BotMessages.Admin.Broadcasts;
 
 [ChildMessage(typeof(ConfirmBroadcastMessage))]
 [MessageFor(typeof(FinishBroadcastQuery))]
-public class FinishBroadcastMessage(ILogger logger) : UserBotMessage(logger)
+public class FinishBroadcastMessage(ILogger logger, TimeProvider clock, NotificationService notifications) : UserBotMessage(logger)
 {
     protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -18,7 +18,7 @@ public class FinishBroadcastMessage(ILogger logger) : UserBotMessage(logger)
         parameters.Peek(QueryParameterType.SetBroadcastTo, out var broadcastId);
 
         var broadcastToSend = userContext.Broadcasts.First(b => b.BroadcastId == broadcastId);
-        broadcastToSend.DateTimeSent = DateTime.Now;
+        broadcastToSend.DateTimeSent = clock.GetLocalNow().DateTime;
 
         // Кто уже получил — пропускаем: так работает кнопка «Send to N users» у отправленной рассылки
         var recepientIds = userContext.Users
@@ -29,7 +29,7 @@ public class FinishBroadcastMessage(ILogger logger) : UserBotMessage(logger)
 
         // Дальше рассылку разносит NotificationDispatchService — как и остальные уведомления,
         // с отложенной доставкой и паузой между получателями
-        NotificationService.Instance.EnqueueBroadcast(userContext, broadcastToSend.BroadcastId, recepientIds);
+        notifications.EnqueueBroadcast(userContext, broadcastToSend.BroadcastId, recepientIds);
 
         Logger.Information("Queued broadcast [{id}] for {count} recepients", broadcastId, recepientIds.Count);
 

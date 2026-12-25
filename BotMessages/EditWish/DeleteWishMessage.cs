@@ -12,7 +12,7 @@ namespace WishlistBot.BotMessages.EditWish;
 [AllowedTypes(QueryParameterType.WishId)]
 [ChildMessage(typeof(ConfirmDeleteWishMessage))]
 [MessageFor(typeof(DeleteWishQuery))]
-public class DeleteWishMessage(ILogger logger) : ViewModelMessage<DeleteWishViewModel>(logger)
+public class DeleteWishMessage(ILogger logger, NotificationService notifications) : ViewModelMessage<DeleteWishViewModel>(logger)
 {
     protected override async Task<DeleteWishViewModel> Collect(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -46,7 +46,7 @@ public class DeleteWishMessage(ILogger logger) : ViewModelMessage<DeleteWishView
 
         deleteWishNotification.SetExtraString(deletedWishName);
 
-        await NotificationService.Instance.SendToClaimer(deleteWishNotification, userContext, deletedWishRecipientId);
+        await notifications.SendToClaimer(deleteWishNotification, userContext, deletedWishRecipientId);
         return new DeleteWishViewModel(Deleted: true);
     }
 

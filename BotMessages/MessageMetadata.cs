@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Reflection;
 using WishlistBot.Model.User;
 using WishlistBot.QueryParameters;
@@ -15,30 +17,14 @@ namespace WishlistBot.BotMessages;
 /// </summary>
 internal static class MessageMetadata
 {
-    private static readonly Dictionary<Type, IReadOnlyCollection<QueryParameterType>> _allowedTypes = [];
-    private static readonly Dictionary<Type, IReadOnlyCollection<ListPosition>> _allowedPositions = [];
+    private static readonly ConcurrentDictionary<Type, IReadOnlyCollection<QueryParameterType>> AllowedTypes = new();
+    private static readonly ConcurrentDictionary<Type, IReadOnlyCollection<ListPosition>> AllowedPositions = new();
 
-    public static IReadOnlyCollection<QueryParameterType> GetAllowedTypes(Type messageType)
-    {
-        lock (_allowedTypes)
-        {
-            if (!_allowedTypes.TryGetValue(messageType, out var allowedTypes))
-                _allowedTypes[messageType] = allowedTypes = CollectAllowedTypes(messageType);
+    public static IReadOnlyCollection<QueryParameterType> GetAllowedTypes(Type messageType) =>
+        AllowedTypes.GetOrAdd(messageType, CollectAllowedTypes);
 
-            return allowedTypes;
-        }
-    }
-
-    public static IReadOnlyCollection<ListPosition> GetAllowedListPositions(Type messageType)
-    {
-        lock (_allowedPositions)
-        {
-            if (!_allowedPositions.TryGetValue(messageType, out var allowedPositions))
-                _allowedPositions[messageType] = allowedPositions = CollectAllowedListPositions(messageType);
-
-            return allowedPositions;
-        }
-    }
+    public static IReadOnlyCollection<ListPosition> GetAllowedListPositions(Type messageType) =>
+        AllowedPositions.GetOrAdd(messageType, CollectAllowedListPositions);
 
     private static IReadOnlyCollection<QueryParameterType> CollectAllowedTypes(Type messageType)
     {
@@ -47,7 +33,7 @@ internal static class MessageMetadata
         foreach (var allowedTypesAttribute in messageType.GetCustomAttributes<AllowedTypesAttribute>())
             allAllowedTypes.UnionWith(allowedTypesAttribute.AllowedTypes);
 
-        return allAllowedTypes;
+        return allAllowedTypes.ToFrozenSet();
     }
 
     private static IReadOnlyCollection<QueryParameterType> CollectParentAllowedTypes(Type messageType)
@@ -63,7 +49,7 @@ internal static class MessageMetadata
         foreach (var allowedPositionsAttribute in messageType.GetCustomAttributes<AllowedListPositionsAttribute>())
             allAllowedPositions.UnionWith(allowedPositionsAttribute.AllowedPositions);
 
-        return allAllowedPositions;
+        return allAllowedPositions.ToFrozenSet();
     }
 
     private static IReadOnlyCollection<ListPosition> CollectParentAllowedListPositions(Type messageType)

@@ -13,7 +13,7 @@ namespace WishlistBot.Model.User;
 /// поэтому менять сами токены можно только с обратной совместимостью:
 /// старые ссылки должны продолжать открываться.
 /// </summary>
-public static class DeepLink
+public sealed class DeepLink(Config config)
 {
     /// <summary>Что открывает ссылка.</summary>
     public enum Kind
@@ -54,7 +54,24 @@ public static class DeepLink
     private const char KeyValueSeparator = '=';
     private const char ActionTextSeparator = ' ';
 
-    public static string BuildWish(string subscribeId, int wishId, bool returnToClaims = false)
+    public string GetSubscribeLink(UserModel userModel) => $"https://t.me/{config.Username}?start={userModel.SubscribeId}";
+
+    /// <summary>
+    /// Ссылка на профиль пользователя внутри бота (списки друзей, броней и т.п. рендерятся ссылками).
+    /// </summary>
+    public string BuildFriendLink(UserModel userModel) =>
+        BuildFriend(userModel.SubscribeId[..20]);
+
+    /// <summary>Ссылка сразу на вишлист пользователя.</summary>
+    public string BuildWishlistLink(UserModel userModel) =>
+        BuildWishlist(userModel.SubscribeId[..20]);
+
+    public string BuildLink(WishModel wish, string subscribeId, bool returnToClaims = false) =>
+        BuildWish(subscribeId[..20], wish.WishId, returnToClaims);
+
+    public string BuildLink(BroadcastModel broadcast) => BuildBroadcast(broadcast.BroadcastId);
+
+    public string BuildWish(string subscribeId, int wishId, bool returnToClaims = false)
     {
         var payload = returnToClaims
             ? BuildPayload(Kind.Wish, (UserKey, subscribeId), (WishIdKey, wishId.ToString()), (ReturnToClaimsKey, FlagYes))
@@ -63,34 +80,34 @@ public static class DeepLink
         return BuildLink(payload);
     }
 
-    public static string BuildFriend(string subscribeId) =>
+    public string BuildFriend(string subscribeId) =>
         BuildLink(BuildPayload(Kind.Friend, (UserKey, subscribeId)));
 
     /// <summary>Ссылка сразу на вишлист друга (список вишей), минуя экран профиля.</summary>
-    public static string BuildWishlist(string subscribeId) =>
+    public string BuildWishlist(string subscribeId) =>
         BuildLink(BuildPayload(Kind.Wishlist, (UserKey, subscribeId)));
 
-    public static string BuildBroadcast(int broadcastId) =>
+    public string BuildBroadcast(int broadcastId) =>
         BuildLink(BuildPayload(Kind.Broadcast, (BroadcastIdKey, broadcastId.ToString())));
 
-    public static string BuildAdminUser(int userId) =>
+    public string BuildAdminUser(int userId) =>
         BuildLink(BuildPayload(Kind.AdminUser, (UserKey, userId.ToString())));
 
     /// <summary>Ссылка на экран настроек — из уведомлений, чтобы можно было отписаться.</summary>
-    public static string BuildSettings() => BuildLink(BuildPayload(Kind.Settings));
+    public string BuildSettings() => BuildLink(BuildPayload(Kind.Settings));
 
     /// <summary>
     /// Ссылка, которая открывает настройки уже с переключённым флагом: так тумблеры
     /// на экране настроек работают без кнопок.
     /// </summary>
-    public static string BuildSettings(SettingsEnum newSettings) =>
+    public string BuildSettings(SettingsEnum newSettings) =>
         BuildLink(BuildPayload(Kind.Settings, (SettingsKey, ((int)newSettings).ToString())));
 
     /// <summary>Ссылка на свой профиль (экран редактирования даты рождения и заметок).</summary>
-    public static string BuildProfile() => BuildLink(BuildPayload(Kind.Profile));
+    public string BuildProfile() => BuildLink(BuildPayload(Kind.Profile));
 
     /// <summary>«Напомнить завтра» — откладывает напоминание о чистке вишлиста на завтра.</summary>
-    public static string BuildCleanupSnooze() => BuildLink(BuildPayload(Kind.CleanupSnooze));
+    public string BuildCleanupSnooze() => BuildLink(BuildPayload(Kind.CleanupSnooze));
 
     /// <summary>
     /// Разбирает текст команды <c>/start a=...</c> на действие и параметры.
@@ -124,7 +141,7 @@ public static class DeepLink
         return true;
     }
 
-    private static string BuildLink(string payload) => $"t.me/{Config.Instance.Username}?start={payload}";
+    private string BuildLink(string payload) => $"t.me/{config.Username}?start={payload}";
 
     private static string BuildPayload(Kind kind, params (string Key, string Value)[] segments)
     {

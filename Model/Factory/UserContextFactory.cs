@@ -9,7 +9,7 @@ public class UserDesignTimeContextFactory : DesignTimeContextFactory<UserContext
     {
         var config = LoadConfig(args);
         var builder = new DbContextOptionsBuilder<UserContext>();
-        builder.UseSqlite(config.UserConnectionString);
+        UserContext.ConfigureOptions(builder, config);
 
         return new UserContext(builder.Options);
     }

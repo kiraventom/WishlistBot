@@ -11,7 +11,7 @@ namespace WishlistBot.BotMessages.Admin.Users;
 [AllowedListPositions(ListPosition.AdminUserPage)]
 [AllowedTypes(QueryParameterType.SetListPageTo)]
 [MessageFor(typeof(UsersQuery))]
-public class UsersMessage(ILogger logger) : BotMessage(logger)
+public class UsersMessage(ILogger logger, DeepLink links) : BotMessage(logger)
 {
     protected override Task InitInternal(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
@@ -46,10 +46,10 @@ public class UsersMessage(ILogger logger) : BotMessage(logger)
         return Task.CompletedTask;
     }
 
-    private static void AddUserRow(TableBuilder table, UserModel user)
+    private void AddUserRow(TableBuilder table, UserModel user)
     {
         table.Row(
-            cell => cell.InlineUrl(user.FirstName, DeepLink.BuildAdminUser(user.UserId)),
+            cell => cell.InlineUrl(user.FirstName, links.BuildAdminUser(user.UserId)),
             cell => cell
                 .Verbatim($"{user.Wishes.Count} (")
                 .Spoiler(user.Wishes.Count(w => w.HasVisibleClaim).ToString())
