@@ -6,12 +6,6 @@ using WishlistBot.Text;
 
 namespace WishlistBot.BotMessages;
 
-/// <summary>Кусок списка, который попал на текущую страницу.</summary>
-public readonly record struct ListPage(int PageIndex, int FirstIndex, int Count)
-{
-    public int LastIndex => FirstIndex + Count - 1;
-}
-
 public static class TextListMessageUtils
 {
     public const int ItemsPerPage = 15;
@@ -21,7 +15,7 @@ public static class TextListMessageUtils
     /// остаток за пределами страницы показывает строка «ещё N …» над ней и под ней
     /// (<see cref="AddRemainingRow"/>), листают кнопки клавиатуры.
     /// </summary>
-    public const int TableRowsPerPage = ListPagination.TableRowsPerPage;
+    public const int TableRowsPerPage = ListPage.TableRowsPerPage;
 
     /// <summary>Многоточие в строке-остатке: «ещё 3 друга…».</summary>
     private const string Ellipsis = "…";
@@ -56,7 +50,7 @@ public static class TextListMessageUtils
     /// (такое бывает у ссылок из уведомлений) — ведём на первую страницу, а не в минус.
     /// </summary>
     public static int GetPageIndex(int itemIndex, int itemsPerPage = ItemsPerPage) =>
-        ListPagination.GetPageIndex(itemIndex, itemsPerPage);
+        ListPage.GetPageIndex(itemIndex, itemsPerPage);
 
     /// <summary>
     /// Кнопки листания и «Назад» для списка. Текст страницы собирает сам экран: с Rich Markdown

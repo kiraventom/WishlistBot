@@ -6,9 +6,12 @@ using WishlistBot.Model.User;
 
 namespace WishlistBot.Actions;
 
-public class QueryAction<T>(ILogger logger, BotMessageSender sender, MessageFactory messageFactory)
+public class QueryAction<T>(ILogger logger, BotMessageSender sender, MessageFactory messageFactory, ShowWishFlow wishFlow)
    : UserAction(logger, sender) where T : IQuery, new()
 {
+   public QueryAction(ILogger logger, BotMessageSender sender, MessageFactory messageFactory)
+      : this(logger, sender, messageFactory, new ShowWishFlow(logger, sender, new Commands.ShowWishCommand(logger))) { }
+
    private readonly IQuery _query = new T();
 
    private MessageFactory MessageFactory { get; } = messageFactory;
@@ -31,7 +34,7 @@ public class QueryAction<T>(ILogger logger, BotMessageSender sender, MessageFact
       BotMessage message;
       if (_query is ShowWishQuery)
       {
-         message = await ShowWishFlow.Execute(userContext, user, parameters, Logger, Sender);
+         message = await wishFlow.Execute(userContext, user, parameters);
       }
       else
       {

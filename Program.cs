@@ -89,8 +89,9 @@ public static class Program
 
       var messageSender = new BotMessageSender(logger, client);
 
-      var commands = BuildCommands(logger, messageSender);
-      var queryActions = BuildQueryActions(logger, messageSender, messagesFactory);
+      var wishFlow = new ShowWishFlow(logger, messageSender, new ShowWishCommand(logger));
+      var commands = BuildCommands(logger, messageSender, wishFlow);
+      var queryActions = BuildQueryActions(logger, messageSender, messagesFactory, wishFlow);
       var actions = commands.Concat(queryActions);
 
       var listeners = BuildListeners(logger, messageSender);
@@ -204,14 +205,14 @@ public static class Program
       }
    }
 
-   private static IEnumerable<UserAction> BuildCommands(ILogger logger, BotMessageSender messageSender)
+   private static IEnumerable<UserAction> BuildCommands(ILogger logger, BotMessageSender messageSender, ShowWishFlow wishFlow)
    {
-      yield return new StartCommand(logger, messageSender);
+      yield return new StartCommand(logger, messageSender, wishFlow);
       yield return new AdminCommand(logger, messageSender);
       // /help временно выключен: экран HelpMessage остался, команда не регистрируется
    }
 
-   private static IEnumerable<UserAction> BuildQueryActions(ILogger logger, BotMessageSender messageSender, MessageFactory messagesFactory)
+   private static IEnumerable<UserAction> BuildQueryActions(ILogger logger, BotMessageSender messageSender, MessageFactory messagesFactory, ShowWishFlow wishFlow)
    {
       var queryTypes = Assembly.GetExecutingAssembly()
          .GetTypes()
@@ -220,7 +221,7 @@ public static class Program
       foreach (var queryType in queryTypes)
       {
          var queryActionType = typeof(QueryAction<>).MakeGenericType(queryType);
-         var queryAction = (UserAction)Activator.CreateInstance(queryActionType, logger, messageSender, messagesFactory);
+         var queryAction = (UserAction)Activator.CreateInstance(queryActionType, logger, messageSender, messagesFactory, wishFlow);
          yield return queryAction;
       }
    }

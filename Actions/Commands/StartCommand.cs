@@ -12,8 +12,11 @@ using WishlistBot.BotMessages.Notification;
 
 namespace WishlistBot.Actions.Commands;
 
-public class StartCommand(ILogger logger, BotMessageSender sender) : Command(logger, sender)
+public class StartCommand(ILogger logger, BotMessageSender sender, ShowWishFlow wishFlow) : Command(logger, sender)
 {
+    public StartCommand(ILogger logger, BotMessageSender sender)
+        : this(logger, sender, new ShowWishFlow(logger, sender, new ShowWishCommand(logger))) { }
+
     public override string Name => "/start";
 
     public override async Task ExecuteAsync(UserContext userContext, UserModel user, string actionText)
@@ -97,7 +100,7 @@ public class StartCommand(ILogger logger, BotMessageSender sender) : Command(log
         if (parameters.TryGetValue(DeepLink.ReturnToClaimsKey, out var claimsFlag) && claimsFlag == "1")
             queryParameters.Add(QueryParameter.ReturnToMyClaims);
 
-        await ShowWishFlow.Execute(userContext, user, new QueryParameterCollection(queryParameters), Logger, Sender);
+        await wishFlow.Execute(userContext, user, new QueryParameterCollection(queryParameters));
         return true;
     }
 

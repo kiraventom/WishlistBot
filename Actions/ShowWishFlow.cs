@@ -6,18 +6,16 @@ using WishlistBot.QueryParameters;
 
 namespace WishlistBot.Actions;
 
-internal static class ShowWishFlow
+public sealed class ShowWishFlow(ILogger logger, BotMessageSender sender, ShowWishCommand command)
 {
-    public static async Task<ShowWishMessage> Execute(
+    public async Task<ShowWishMessage> Execute(
         UserContext userContext,
         UserModel user,
-        QueryParameterCollection parameters,
-        ILogger logger,
-        BotMessageSender sender)
+        QueryParameterCollection parameters)
     {
         var message = new ShowWishMessage(logger);
         message.Prepare(userContext, user, parameters);
-        var view = await new ShowWishCommand(logger).Execute(userContext, user.UserId, parameters);
+        var view = await command.Execute(userContext, user.UserId, parameters);
 
         message.RenderScreen(view, parameters);
         message.Complete(parameters);

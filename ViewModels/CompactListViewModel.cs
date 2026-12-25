@@ -1,3 +1,4 @@
+using WishlistBot.Model.User;
 using WishlistBot.BotMessages;
 using WishlistBot.Model;
 

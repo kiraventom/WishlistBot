@@ -3,9 +3,9 @@ using WishlistBot.Notification;
 
 namespace WishlistBot.Actions.Commands;
 
-internal static class AddFriendCommand
+internal sealed class AddFriendCommand
 {
-    public static Task Execute(UserContext userContext, UserModel user, UserModel friend)
+    public Task Execute(UserContext userContext, UserModel user, UserModel friend)
     {
         FriendshipManager.AddFriend(userContext, user, friend);
 

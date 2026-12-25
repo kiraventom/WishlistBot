@@ -11,6 +11,8 @@ namespace WishlistBot.Actions.Commands;
 
 public sealed class ShowWishCommand(ILogger logger)
 {
+    private readonly AddFriendCommand _addFriend = new();
+
     public async Task<ShowWishViewModel> Execute(UserContext userContext, int userId, QueryParameterCollection parameters)
     {
         var users = userContext.Users.Include(u => u.Wishes);
@@ -62,7 +64,7 @@ public sealed class ShowWishCommand(ILogger logger)
                     // If claimer is not a friend of the wish owner, make them friends automatically
                     if (!FriendshipManager.IsFriend(userContext, sender.UserId, target.UserId))
                     {
-                        await AddFriendCommand.Execute(userContext, sender, target);
+                        await _addFriend.Execute(userContext, sender, target);
                     }
                 }
                 // Unclaim wish claimed by sender
@@ -201,7 +203,7 @@ public sealed class ShowWishCommand(ILogger logger)
             : null;
 
         // Return to the page of the claims list that contains this wish
-        var backPageIndex = ListPagination.GetPageIndex(Math.Min(index, Math.Max(totalCount - 1, 0)), ListPagination.TableRowsPerPage);
+        var backPageIndex = ListPage.GetPageIndex(Math.Min(index, Math.Max(totalCount - 1, 0)), ListPage.TableRowsPerPage);
 
         return new WishNavigation(previous, next, WishBackList.MyClaims, backPageIndex);
     }
@@ -229,7 +231,7 @@ public sealed class ShowWishCommand(ILogger logger)
             : null;
 
         // Return to the page of the wishlist that contains this wish
-        var pageIndex = ListPagination.GetPageIndex(index, ListPagination.TableRowsPerPage);
+        var pageIndex = ListPage.GetPageIndex(index, ListPage.TableRowsPerPage);
 
         return new WishNavigation(previousWish, nextWish, WishBackList.Wishlist, pageIndex);
     }
